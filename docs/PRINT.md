@@ -48,7 +48,7 @@ sixty-card deck costs no more to lay out than twenty-three separate cards did.
 
 | Setting | What it means |
 | --- | --- |
-| **Paper** | A4, US Letter, US Legal, A3 or Tabloid. |
+| **Paper** | A4, US Letter, US Legal, A3 or Tabloid — or *One card per page (print shops)*, below. |
 | **Orientation** | Portrait or landscape. Landscape often fits one more column. |
 | **Margin** | Millimetres of blank paper around the block of cards. Most home printers cannot print closer than about 5 mm to the edge. |
 | **Gap** | Millimetres between neighbouring cards. Zero butts them together, which fits the most cards and gives you one cut line to follow between each pair. |
@@ -121,6 +121,32 @@ the card is mirrored first and encoded once.
 A folder exported this way prints on a home sheet with **Bleed** set to the same
 amount and **Bleed comes from** → *Already in the images*.
 
+### One card per page
+
+Some shops take images; many — print-on-demand services especially — ask for a
+single PDF with **one card on each page**, the page exactly the card plus its
+bleed, and no marks. Choose **Paper → One card per page (print shops)**. Each
+page is then the trim size plus the bleed on every side (a 2.5 × 3.5 in card
+with 3 mm of bleed makes 2.736 × 3.736 in pages), the card fills it, and the
+controls that only mean something on paper — orientation, margin, gap, cut
+guides, sheet numbers — step aside. Set **Bleed** to the amount the shop's
+guide asks for and **Resolution** to 300 dpi; every source works, copies
+included, so a deck of sixty is sixty pages.
+
+With backs (**Both sides → Double-sided**; gutterfold folds paper, so it is
+not offered here), **Back pages** sets the order, because shops differ:
+
+- **Every face, then the backs** — all the faces, then the backs in the same
+  order. A back the whole deck shares is a single last page, which is what
+  most print-on-demand guides ask for (a 54-card deck with one back is 55
+  pages).
+- **Each face followed by its back** — face, back, face, back.
+
+A back page is the card's own place on its own page — there is no flip and
+no shift to set; the shop lines the two up. The file is written as
+`<name>-cards.pdf` beside the sheets, so the two can live side by side; with
+**PNG** the pages are numbered `…-page-001.png` in the same order.
+
 ### Cut guides
 
 **Crop marks in the margins** put a short tick in the page margin at every cut
@@ -133,6 +159,7 @@ cards. Easier to follow under a guillotine, but the line is printed on the paper
 you are cutting through.
 
 **No guides** is for sending a sheet to a print shop that adds its own marks.
+Card pages never carry guides.
 
 ## 3 · Card backs
 
@@ -253,7 +280,10 @@ A gutterfold set skips all of that: print, fold on the dashed line, glue, cut.
 
 - `web/js/core/printSheet.js` — page geometry and composition. Knows about
   inches, pages and grids; knows nothing about cards, slots or Fabric.
-  `planSheet()` returns `backSlots` alongside `slots` when a back mode is on;
+  `planSheet()` returns `backSlots` alongside `slots` when a back mode is on
+  (for `page: 'card'` it returns a one-slot plan the size of the card plus
+  bleed, `perCard: true`, and `buildSheets()` leaves off guides and labels and
+  puts the pages in the plan's `backOrder`);
   a back slot is its front mirrored about the page centre line, which is the
   fold line too, so gutterfold and short-edge duplex share the arithmetic.
   `expandByQuantity()` repeats a design by its count, and `parseDeck()` reads a

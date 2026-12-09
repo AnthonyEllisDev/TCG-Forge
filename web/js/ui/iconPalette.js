@@ -6,6 +6,9 @@
  * Card Fields boxes and Properties → Text. The input's own `input` handler
  * then does what it always does with its value, so an icon or a tag reaches
  * the canvas by exactly the path a letter does.
+ *
+ * Every change is made the way typing makes it (`replaceRange`), so the
+ * box's own Ctrl+Z — which the editor leaves to the box — can take it back.
  */
 
 import { $, el, on } from '../util/dom.js';
@@ -52,30 +55,66 @@ export function toggleTag(node, tag) {
   if (picked.length >= open.length + close.length
       && lower(picked).startsWith(open) && lower(picked).endsWith(close)) {
     // The tags were selected along with the words.
-    node.setRangeText(picked.slice(open.length, picked.length - close.length), start, end, 'select');
+    const words = picked.slice(open.length, picked.length - close.length);
+    replaceRange(node, start, end, words);
+    node.setSelectionRange(start, start + words.length);
   } else if (start >= open.length && lower(value.slice(start - open.length, start)) === open
       && lower(value.slice(end, end + close.length)) === close) {
-    node.setRangeText(picked, start - open.length, end + close.length, 'select');
+    start -= open.length;
+    replaceRange(node, start, end + close.length, picked);
+    node.setSelectionRange(start, start + picked.length);
   } else {
-    node.setRangeText(`${open}${picked}${close}`, start, end, 'select');
-    start += open.length;
-    end += open.length;
-    node.setSelectionRange(start, end);
+    replaceRange(node, start, end, `${open}${picked}${close}`);
+    node.setSelectionRange(start + open.length, end + open.length);
   }
+}
+
+/**
+ * Put `text` in place of characters `start` to `end` of a text box as if it
+ * had been typed there: the change joins the box's undo list and the box
+ * hears its own `input` event.
+ *
+ * A value set from script — `value =` or `setRangeText()` — never reaches
+ * that list and empties it, so after a Ctrl+B, an icon or a `{name}` the
+ * box's Ctrl+Z had nothing left to give back, not even the typing before.
+ * Where the browser refuses `insertText` (an older engine, or a call made
+ * while another one is still being handled) the value is set directly and
+ * the event sent by hand, as before.
+ */
+function replaceRange(node, start, end, text) {
+  if (document.activeElement !== node) node.focus();
+  node.setSelectionRange(start, end);
+  if (document.execCommand?.('insertText', false, text)) return;
+  node.setRangeText(text, start, end, 'end');
   node.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 /**
  * Replace every finished `{name}` in a text box with its icon, keeping the
  * caret where it was in the text. Returns whether anything changed.
+ *
+ * Pass the `input` event when there is one: an undo or redo in the box is
+ * left as it is, or undoing an icon back to its `{name}` would make it an
+ * icon again at once, and the box could never step back past it.
  */
-export function expandTyped(node) {
+export function expandTyped(node, event) {
+  if (event?.inputType?.startsWith('history')) return false;
   const value = node.value;
   const expanded = expandIcons(value);
   if (expanded === value) return false;
   const caret = expandIcons(value.slice(0, node.selectionStart ?? value.length)).length;
-  node.value = expanded;
-  node.setSelectionRange?.(caret, caret);
+  // Only the part that changed is replaced, so the undo step is the icon.
+  let head = 0;
+  while (head < value.length && value[head] === expanded[head]) head += 1;
+  let tail = 0;
+  while (tail < value.length - head && tail < expanded.length - head
+      && value[value.length - 1 - tail] === expanded[expanded.length - 1 - tail]) tail += 1;
+  if (node.setSelectionRange) {
+    replaceRange(node, head, value.length - tail, expanded.slice(head, expanded.length - tail));
+    node.setSelectionRange(caret, caret);
+  } else {
+    node.value = expanded;
+  }
   return true;
 }
 
@@ -125,7 +164,5 @@ function insert(icon) {
   }
   const start = node.selectionStart ?? node.value.length;
   const end = node.selectionEnd ?? start;
-  node.focus();
-  node.setRangeText(icon.char, start, end, 'end');
-  node.dispatchEvent(new Event('input', { bubbles: true }));
+  replaceRange(node, start, end, icon.char);
 }

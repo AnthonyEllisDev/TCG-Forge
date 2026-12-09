@@ -250,7 +250,18 @@ the lookup maps through `_styleMap` exactly as Fabric's own
 `_getStyleDeclaration()` does. `_getGraphemeBox()` gives a tag zero width
 (letter spacing included), and `isEmptyStyles()` answers false for a line
 with tags, or Fabric would draw it in one plain call. `cards.js` strips the
-tags (`plainText()`) for strip labels and the filter.
+tags (`plainText()`) for strip labels and the filter, and so do batch file
+names (`fillPattern()`) and the Layers panel's name for an unnamed text layer
+(`labelOf()`, 0.26.0).
+
+Everything that writes into a text box for the user — Ctrl+B / I, the icon
+palette and a typed `{name}` (`ui/iconPalette.js`) — goes through
+`replaceRange()`, which selects the range and uses the browser's
+`insertText` editing command. A value set from script never reaches the
+box's undo list and empties it, and the editor leaves Ctrl+Z in a text box to
+the box, so before 0.26.0 nothing could be undone there after one of these.
+`expandTyped()` takes the `input` event and leaves an undo or redo alone, or
+undoing an icon back to its `{name}` would expand it again at once.
 
 Smart guides, the safe zone, the bleed guide and the user's own guides are
 painted in an `after:render` hook straight onto the canvas context. An
@@ -547,6 +558,17 @@ the front page's own grid painted in `backSlots`, and a gutterfold page is both
 blocks on one canvas with the backs drawn through half a turn. `composeBlocks()`
 paints any number of blocks onto a page; `composePage()` is the one-block case
 every single-sided sheet uses.
+
+Card pages (0.26.0) are the degenerate plan: `PAGE_SIZES.card` carries
+`perCard` instead of inches, and `planSheet()` hands it to `planCardPages()`,
+which returns one slot inset by the bleed on a page the size of the card plus
+bleed, with a back slot in the same place (a shop registers its own backs, so
+there is no mirror and no shift) and the shop's page order as `backOrder`.
+`buildSheets()` draws a card plan with no guides and no label — on a page that
+is all card they would be printed on it — draws a back the whole deck shares
+once when the order is *faces, then backs*, and reorders the pages it built in
+front/back pairs. The dialog hides the paper-only controls and writes
+`<stem>-cards.pdf`, so a shop file never replaces the home sheets.
 
 Quantities live here too, as arithmetic on lists. `parseDeck()` turns a
 `deck.json` into `{ file, qty }` entries — keeping only each entry's own file

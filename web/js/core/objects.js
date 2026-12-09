@@ -31,6 +31,7 @@
  */
 
 import { uid } from '../util/dom.js';
+import { plainText } from './markup.js';
 
 export const CUSTOM_PROPS = [
   'tcgName',
@@ -147,7 +148,7 @@ export function labelOf(obj) {
   if (!obj) return '';
   if (obj.tcgName) return obj.tcgName;
   if (obj.type === 'textbox' || obj.type === 'i-text') {
-    const text = String(obj.text || '').replace(/\s+/g, ' ').trim();
+    const text = plainText(obj.text || '').replace(/\s+/g, ' ').trim();
     return text ? `“${text.slice(0, 22)}${text.length > 22 ? '…' : ''}”` : 'Text';
   }
   const map = {

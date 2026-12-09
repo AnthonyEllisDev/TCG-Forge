@@ -8432,6 +8432,249 @@ try {
   );
   await markupFresh();
 
+  /* ---- 0.26.0: undo in text boxes, plain names, card pages -------------- */
+  const pagesFresh = () => page.evaluate(async () => {
+    const { editor, api } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    await t.applyTemplate(await api.readJSON('templates/classic-spell.json'));
+    editor.canvas.discardActiveObject();
+    window.TCGForge.state.setDirty(false);
+  });
+
+  // Ctrl+B / I, the icon palette and a typed {name} changed the box from
+  // script (setRangeText / value =), which never reaches the box's own undo
+  // list and empties it; the editor leaves Ctrl+Z to the box, so nothing at
+  // all could be undone there afterwards — not even the typing before.
+  await pagesFresh();
+  await page.fill('#ff_rules', '');
+  await page.focus('#ff_rules');
+  await page.keyboard.type('hello world');
+  await page.evaluate(() => document.getElementById('ff_rules').setSelectionRange(6, 11));
+  await page.keyboard.press('Control+b');
+  const boxUndo = { bolded: await page.inputValue('#ff_rules') };
+  await page.keyboard.press('Control+z');
+  boxUndo.undone = await page.inputValue('#ff_rules');
+  boxUndo.canvas = await page.evaluate(() => window.TCGForge.editor.objects().find((o) => o.tcgSlot === 'rules')?.text);
+  await page.keyboard.press('Control+y');
+  boxUndo.redone = await page.inputValue('#ff_rules');
+  // The palette puts an icon at the caret of the last box used.
+  await page.evaluate(() => {
+    const n = document.getElementById('ff_rules');
+    n.setSelectionRange(n.value.length, n.value.length);
+  });
+  await page.click('#iconPalette [data-icon="gem"]', { timeout: 3000 }).catch(() => {});
+  boxUndo.withIcon = await page.inputValue('#ff_rules');
+  await page.keyboard.press('Control+z');
+  boxUndo.iconUndone = await page.inputValue('#ff_rules');
+  // A typed {name} becomes its icon; undoing that gives the name back and
+  // leaves it as typed rather than turning it straight back into the icon,
+  // so the next Ctrl+Z can reach the typing before it.
+  await page.evaluate(() => {
+    const n = document.getElementById('ff_rules');
+    n.setSelectionRange(n.value.length, n.value.length);
+  });
+  await page.keyboard.type(' {gem}');
+  boxUndo.typedIcon = await page.inputValue('#ff_rules');
+  await page.keyboard.press('Control+z');
+  boxUndo.typedUndone = await page.inputValue('#ff_rules');
+  // The card draws `{gem}` as the icon whichever way it is written.
+  boxUndo.typedCanvas = await page.evaluate(() => window.TCGForge.editor.objects().find((o) => o.tcgSlot === 'rules')?.text);
+  await page.keyboard.press('Control+z');
+  boxUndo.typingUndone = await page.inputValue('#ff_rules');
+  await page.evaluate(() => document.activeElement?.blur?.());
+  const gemChar = await page.evaluate(async () => {
+    const icons = await import('/js/core/icons.js');
+    return icons.expandIcons('{gem}');
+  });
+  check('Ctrl+Z in a text box takes back Ctrl+B, a palette icon and a typed {name}',
+    boxUndo.bolded === 'hello <b>world</b>' && boxUndo.undone === 'hello world' &&
+      boxUndo.canvas === 'hello world' && boxUndo.redone === 'hello <b>world</b>' &&
+      boxUndo.withIcon === `hello <b>world</b>${gemChar}` &&
+      boxUndo.iconUndone === 'hello <b>world</b>' &&
+      boxUndo.typedIcon === `hello <b>world</b> ${gemChar}` &&
+      boxUndo.typedUndone === 'hello <b>world</b> {gem}' &&
+      boxUndo.typedCanvas === `hello <b>world</b> ${gemChar}` &&
+      boxUndo.typingUndone === 'hello <b>world</b> {gem',
+    JSON.stringify({ ...boxUndo, gemChar }).replace(/[\ue000-\uf8ff]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`));
+  await pagesFresh();
+
+  // Batch file names and the Layers panel read a title's tags as letters:
+  // `<b>Lightning Bolt</b>` was saved as b-lightning-bolt-b.png and listed
+  // as “<b>Lightning Bolt</b>”. Export already named it lightning-bolt.
+  const plainNames = await page.evaluate(async () => {
+    try {
+      const batch = await import('/js/core/batch.js');
+      const objects = await import('/js/core/objects.js');
+      return {
+        file: batch.fillPattern('{title}', { title: '<b>Lightning Bolt</b>' }, 0),
+        numbered: batch.fillPattern('{n:3}-{title}', { title: '<I>Fire</I>ball' }, 4),
+        layer: objects.labelOf(new fabric.Textbox('<b>Flying</b> haste')),
+      };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('batch file names and layer names leave out <b> and <i> tags',
+    plainNames.file === 'lightning-bolt' && plainNames.numbered === '005-fireball' &&
+      plainNames.layer === '“Flying haste”',
+    JSON.stringify(plainNames));
+
+  // Card pages: each page is the card plus its bleed, nothing else on it.
+  const cardPagePlan = await page.evaluate(async () => {
+    try {
+      const ps = await import('/js/core/printSheet.js');
+      const base = { cardWidth: 750, cardHeight: 1050, cardDpi: 300, page: 'card', dpi: 300, bleedMm: 3.175 };
+      const plan = ps.planSheet({ ...base, marginMm: 20, landscape: true, backMode: 'duplex', shiftXMm: 2 });
+      let folded = null;
+      try { ps.planSheet({ ...base, backMode: 'gutterfold' }); } catch (err) { folded = err.message; }
+      return {
+        perPage: plan.perPage,
+        page: [plan.pageWidth, plan.pageHeight],
+        points: plan.pagePoints.map((p) => Math.round(p * 100) / 100),
+        slot: plan.slots[0],
+        back: plan.backSlots?.[0],
+        folded,
+      };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('a card page is the card plus its bleed, one card, back in the same place',
+    cardPagePlan.perPage === 1 && cardPagePlan.page?.[0] === 825 && cardPagePlan.page?.[1] === 1125 &&
+      cardPagePlan.points?.[0] === 198 && cardPagePlan.points?.[1] === 270 &&
+      Math.abs(cardPagePlan.slot?.left - 37.5) < 1e-6 && cardPagePlan.slot?.width === 750 &&
+      JSON.stringify(cardPagePlan.back) === JSON.stringify(cardPagePlan.slot) &&
+      /gutterfold/.test(cardPagePlan.folded || ''),
+    JSON.stringify(cardPagePlan));
+
+  // The order is the point: every face first and one page for a back the
+  // deck shares, or each face followed by its own back. Read every page back
+  // by colour, including the bleed corner, and look for a label's ink.
+  const cardPagePaint = await page.evaluate(async () => {
+    try {
+      const ps = await import('/js/core/printSheet.js');
+      const swatch = (colour) => {
+        const c = document.createElement('canvas');
+        c.width = 75; c.height = 105;
+        const x = c.getContext('2d');
+        x.fillStyle = colour; x.fillRect(0, 0, 75, 105);
+        return c.toDataURL('image/png');
+      };
+      const name = (canvas, x, y) => {
+        const d = canvas.getContext('2d').getImageData(Math.round(x), Math.round(y), 1, 1).data;
+        return { '255,0,0': 'R', '0,255,0': 'G', '0,0,255': 'B', '0,255,255': 'c', '255,0,255': 'm', '255,255,0': 'y' }[`${d[0]},${d[1]},${d[2]}`] || '?';
+      };
+      const dark = (canvas) => {
+        const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+        let n = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] < 60) n += 1;
+        return n;
+      };
+      const read = (pages, plan) => pages.map((p) => {
+        const s = plan.slots[0];
+        return name(p.canvas, s.left + s.width / 2, s.top + s.height / 2) + name(p.canvas, 1, 1);
+      }).join(' ');
+      const base = { cardWidth: 750, cardHeight: 1050, cardDpi: 300, page: 'card', dpi: 100, bleedMm: 3 };
+      const fronts = ['#ff0000', '#00ff00', '#0000ff'].map(swatch);
+      const after = ps.planSheet({ ...base, backMode: 'duplex', backOrder: 'after' });
+      const afterPages = await ps.buildSheets(fronts, after, {
+        backs: [swatch('#00ffff')], guides: 'crop', pageLabel: 'smoke', mirror: true,
+      });
+      const pairs = ps.planSheet({ ...base, backMode: 'duplex', backOrder: 'pairs' });
+      const pairPages = await ps.buildSheets(fronts, pairs, {
+        backs: ['#00ffff', '#ff00ff', '#ffff00'].map(swatch), guides: 'lines', pageLabel: 'smoke', mirror: true,
+      });
+      const single = ps.planSheet(base);
+      const singlePages = await ps.buildSheets(fronts, single, { guides: 'crop', pageLabel: 'smoke', mirror: true });
+      return {
+        after: read(afterPages, after),
+        afterSides: afterPages.map((p) => p.side).join(','),
+        pairs: read(pairPages, pairs),
+        single: read(singlePages, single),
+        sizes: [...new Set(afterPages.concat(pairPages, singlePages).map((p) => `${p.canvas.width}x${p.canvas.height}`))].join(),
+        ink: afterPages.concat(pairPages, singlePages).reduce((n, p) => n + dark(p.canvas), 0),
+      };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('card pages put every face first and a shared back once, or each face before its back, with no marks',
+    cardPagePaint.after === 'RR GG BB cc' && cardPagePaint.afterSides === 'front,front,front,back' &&
+      cardPagePaint.pairs === 'RR cc GG mm BB yy' && cardPagePaint.single === 'RR GG BB' &&
+      cardPagePaint.sizes === '274x374' && cardPagePaint.ink === 0,
+    JSON.stringify(cardPagePaint));
+
+  // And the dialog: paper controls step aside, gutterfold is off the menu,
+  // and the PDF it writes has one card-sized page per card plus the back.
+  await pagesFresh();
+  await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const c = document.createElement('canvas');
+    c.width = 750; c.height = 1050;
+    const x = c.getContext('2d');
+    x.fillStyle = '#802040'; x.fillRect(0, 0, 750, 1050);
+    await api.exportImage({
+      filename: 'back.png', dataURL: c.toDataURL('image/png'),
+      folder: 'smoke-card-pages-back', overwrite: true,
+    });
+  });
+  await page.click('[data-action="print-sheet"]');
+  await page.waitForTimeout(500);
+  await page.selectOption('#printBackMode', 'gutterfold');
+  await page.selectOption('#printPage', 'card', { timeout: 3000 }).catch(() => {});
+  const cardPageUi = await page.evaluate(() => {
+    const seen = (id) => !!document.getElementById(id)?.checkVisibility();
+    return {
+      backMode: document.getElementById('printBackMode').value,
+      foldOff: document.querySelector('#printBackMode option[value="gutterfold"]').disabled,
+      orientation: seen('printOrientation'),
+      guides: seen('printGuides'),
+      labels: seen('printPageLabels'),
+      flip: seen('printFlipEdge'),
+      order: seen('printBackOrder'),
+      hint: seen('printCardPageHint'),
+    };
+  });
+  await page.fill('#printBleed', '3');
+  await page.selectOption('#printBackFolder', 'exports/smoke-card-pages-back', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printFormat', 'pdf');
+  await page.fill('#printCopies', '3');
+  cardPageUi.fit = await page.$eval('#printFit', (node) => node.textContent);
+  for (const button of await page.$$('#modalFoot .btn')) {
+    if ((await button.textContent()) === 'Make sheets') { await button.click(); break; }
+  }
+  for (let i = 0; i < 30; i += 1) {
+    await page.waitForTimeout(500);
+    cardPageUi.status = await page.$eval('#printStatus', (node) => node.textContent).catch(() => '');
+    if (/→|failed/.test(cardPageUi.status)) break;
+  }
+  await page.screenshot({ path: 'smoke-card-pages.png' });
+  await page.evaluate(async () => (await import('/js/ui/dialogs.js')).closeModal());
+  const cardPagePdf = await page.evaluate(async (status) => {
+    const { api } = window.TCGForge;
+    const path = (status.match(/→ (\S+\.pdf)/) || [])[1];
+    try {
+      if (!path) return { path };
+      const res = await fetch(api.fileURL(path));
+      const text = new TextDecoder('windows-1252').decode(await res.arrayBuffer());
+      const boxes = [...text.matchAll(/\/MediaBox \[ 0 0 ([\d.]+) ([\d.]+) \]/g)].map((m) => `${m[1]}x${m[2]}`);
+      return { path, pages: boxes.length, boxes: [...new Set(boxes)].join() };
+    } catch (err) {
+      return { path, error: err.message };
+    } finally {
+      if (path) await api.trash(path).catch(() => {});
+      await api.trash('exports/smoke-card-pages-back').catch(() => {});
+    }
+  }, cardPageUi.status || '');
+  check('the print dialog writes card pages as one PDF, faces first, sized to the card and its bleed',
+    cardPageUi.backMode === 'duplex' && cardPageUi.foldOff && !cardPageUi.orientation && !cardPageUi.guides &&
+      !cardPageUi.labels && !cardPageUi.flip && cardPageUi.order && cardPageUi.hint &&
+      /One card per page/.test(cardPageUi.fit) && /faces first, then backs/.test(cardPageUi.status || '') &&
+      /-cards\.pdf$/.test(cardPagePdf.path || '') && cardPagePdf.pages === 4 &&
+      cardPagePdf.boxes === '197.01x269.01',
+    JSON.stringify({ cardPageUi, cardPagePdf }));
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

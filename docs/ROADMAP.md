@@ -88,6 +88,10 @@ it.
   text, typed or from a spreadsheet, set those words bold or italic inside
   the line; Ctrl+B / Ctrl+I wrap a selection. See
   [`TEMPLATES.md`](TEMPLATES.md#bold-and-italic-words).
+- **One card per page for print shops** (0.26.0) — a PDF whose every page is
+  one card and its bleed, with no marks, faces first and a shared back once
+  or each face followed by its back. See
+  [`PRINT.md`](PRINT.md#one-card-per-page).
 
 ## Next
 

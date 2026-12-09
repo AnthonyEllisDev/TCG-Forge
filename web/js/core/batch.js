@@ -19,6 +19,7 @@ import { DECK_FILE, buildDeck, readQuantity } from './printSheet.js';
 import { toLayoutJSON } from './objects.js';
 import { cleanGuides } from './guides.js';
 import { settled } from './cards.js';
+import { plainText } from './markup.js';
 import { downloadURL, slugify } from '../util/dom.js';
 
 /* --------------------------------------------------------------- parsing -- */
@@ -173,7 +174,8 @@ export function fillPattern(pattern, row, index) {
     const [key, pad] = token.split(':');
     if (key === 'n') return String(index + 1).padStart(Number(pad) || 1, '0');
     const value = row[key];
-    return value === undefined ? '' : String(value);
+    // A title written `<b>Bolt</b>` names its file `bolt`, as Export does.
+    return value === undefined ? '' : plainText(value);
   });
   // The server cuts file names at 120 characters. Cutting here instead, before
   // uniqueNamer() sees the name, keeps its "-2" and the extension on the end.

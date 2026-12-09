@@ -110,7 +110,10 @@ or a whole rendered set onto A4, Letter, Legal, A3 or Tabloid at the cards' true
 physical size, with crop marks or cut lines, margins, gaps and bleed (mirrored
 from the card's edges, or taken from images that already carry it). Save as a
 PDF — which carries a real page size, so "print at 100%" means something — or as
-one PNG per page. See [`docs/PRINT.md`](docs/PRINT.md).
+one PNG per page. For a print shop, **One card per page** writes the PDF most
+print-on-demand services ask for: each page the card plus its bleed, no marks,
+faces first and a shared back once (or each face followed by its back). See
+[`docs/PRINT.md`](docs/PRINT.md#one-card-per-page).
 
 **Two-sided cards.** The same dialog puts backs on the paper: **double-sided**
 writes mirrored back pages so each back lands behind its own card when the

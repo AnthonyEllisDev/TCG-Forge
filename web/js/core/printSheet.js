@@ -28,6 +28,9 @@ export const PAGE_SIZES = {
   legal:   { label: 'US Legal (8.5 × 14 in)',   inches: [8.5, 14] },
   a3:      { label: 'A3 (297 × 420 mm)',        inches: [11.6929, 16.5354] },
   tabloid: { label: 'Tabloid (11 × 17 in)',     inches: [11, 17] },
+  // Not paper: each page is one card and its bleed, which is how print shops
+  // and print-on-demand services take a deck (see docs/PRINT.md).
+  card:    { label: 'One card per page (print shops)', perCard: true },
 };
 
 export const CUT_GUIDES = {
@@ -40,6 +43,14 @@ export const BACK_MODES = {
   off: 'Single-sided',
   duplex: 'Double-sided — backs on their own pages',
   gutterfold: 'Gutterfold — one page, folded in half',
+};
+
+/* A print shop takes a deck's backs either after all of its faces — one page
+   for a back the whole deck shares — or straight after each face. Shops
+   differ, so the dialog asks; on paper the backs always follow their sheet. */
+export const BACK_ORDERS = {
+  after: 'Every face, then the backs (a shared back once)',
+  pairs: 'Each face followed by its back',
 };
 
 /* Which way the printer turns the paper over decides which axis the backs are
@@ -85,11 +96,15 @@ export function planSheet({
   flipEdge = 'long',
   shiftXMm = 0,
   shiftYMm = 0,
+  backOrder = 'after',
 } = {}) {
   const size = PAGE_SIZES[page];
   if (!size) throw new Error(`unknown page size: ${page}`);
   if (!(cardWidth > 0) || !(cardHeight > 0)) throw new Error('the card has no size');
   if (!BACK_MODES[backMode]) throw new Error(`unknown back mode: ${backMode}`);
+  if (size.perCard) {
+    return planCardPages({ cardWidth, cardHeight, cardDpi, dpi, bleedMm, backMode, backOrder });
+  }
 
   const [pageW, pageH] = landscape ? [size.inches[1], size.inches[0]] : size.inches;
   const trimW = cardWidth / cardDpi;
@@ -178,6 +193,47 @@ export function planSheet({
   }
 
   return plan;
+}
+
+/**
+ * The plan for card-sized pages: one card per page, the page exactly the trim
+ * plus the bleed all round, nothing else on it. A back is the same slot on its
+ * own page — the shop lines the two up, so there is no flip and no shift.
+ */
+function planCardPages({ cardWidth, cardHeight, cardDpi, dpi, bleedMm, backMode, backOrder }) {
+  if (backMode === 'gutterfold') {
+    throw new Error('a gutterfold sheet is folded paper — choose a paper size for it, or Double-sided');
+  }
+  if (!BACK_ORDERS[backOrder]) throw new Error(`unknown back order: ${backOrder}`);
+  const trimW = cardWidth / cardDpi;
+  const trimH = cardHeight / cardDpi;
+  const bleed = mmToInches(bleedMm);
+  const pageW = trimW + bleed * 2;
+  const pageH = trimH + bleed * 2;
+  const px = (inches) => inches * dpi;
+  const slot = { left: px(bleed), top: px(bleed), width: px(trimW), height: px(trimH) };
+  return {
+    page: 'card',
+    label: 'card page',
+    perCard: true,
+    landscape: false,
+    dpi,
+    cols: 1,
+    rows: 1,
+    perPage: 1,
+    slots: [slot],
+    bleed: px(bleed),
+    pageWidth: Math.round(px(pageW)),
+    pageHeight: Math.round(px(pageH)),
+    pagePoints: [pageW * 72, pageH * 72],
+    trimInches: [trimW, trimH],
+    backMode,
+    backOrder,
+    flipEdge: 'long',
+    backSlots: backMode === 'off' ? null : [{ ...slot }],
+    backRotated: false,
+    foldY: 0,
+  };
 }
 
 /* --------------------------------------------------------------- compose -- */
@@ -469,7 +525,17 @@ export async function buildSheets(
   { backs = [], guides = 'crop', pageLabel = '', mirror = false, onProgress = () => {} } = {}
 ) {
   const wantBacks = plan.backMode !== 'off' && plan.backSlots;
-  const backURLs = wantBacks ? pairBacks(backs, urls.length) : [];
+  // Card pages carry nothing but the card: a crop mark or a label would be
+  // printed on it.
+  if (plan.perCard) {
+    guides = 'none';
+    pageLabel = '';
+  }
+  // A back the whole deck shares is one page at the end when the shop takes
+  // the backs after the faces, so it is drawn once.
+  const sharedBackPage = plan.perCard && wantBacks && plan.backOrder === 'after'
+    && (backs || []).filter(Boolean).length === 1;
+  const backURLs = wantBacks ? pairBacks(backs, sharedBackPage ? 1 : urls.length) : [];
   const queue = urls.concat(backURLs);
 
   // The same URL is usually asked for many times — one back for sixty cards,
@@ -517,6 +583,8 @@ export async function buildSheets(
         cards: front.length,
         side: 'front',
       });
+      // A card page with no back left to draw is a shared back already drawn.
+      if (plan.perCard && !back.length) continue;
       pages.push({
         canvas: composeBlocks([{ images: back, slots: plan.backSlots }], plan, {
           guides,
@@ -535,6 +603,12 @@ export async function buildSheets(
         side: 'front',
       });
     }
+  }
+  if (plan.perCard && wantBacks && plan.backOrder === 'after') {
+    // Drawn as pairs above; the shop wants every face first.
+    const faces = pages.filter((p) => p.side === 'front');
+    const backPages = pages.filter((p) => p.side === 'back');
+    return faces.concat(backPages);
   }
   return pages;
 }

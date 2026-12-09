@@ -15,6 +15,7 @@ import { cardList, cardQuantities, renderCards, settled } from '../core/cards.js
 import { isRendering } from '../core/batch.js';
 import {
   BACK_MODES,
+  BACK_ORDERS,
   CUT_GUIDES,
   DECK_FILE,
   FLIP_EDGES,
@@ -146,6 +147,10 @@ export function openPrintDialog() {
   const shiftX = el('input', { type: 'number', min: '-10', max: '10', step: '0.1', value: '0' });
   const shiftY = el('input', { type: 'number', min: '-10', max: '10', step: '0.1', value: '0' });
   const pageLabels = el('input', { type: 'checkbox', id: 'printPageLabels' });
+  const backOrder = el('select', { id: 'printBackOrder' });
+  for (const [key, label] of Object.entries(BACK_ORDERS)) {
+    backOrder.append(el('option', { value: key, text: label }));
+  }
 
   const format = el('select', { id: 'printFormat' });
   format.append(
@@ -172,6 +177,25 @@ export function openPrintDialog() {
     el('label', { class: 'field' }, [el('span', { text: 'Back shift Y (mm)' }), shiftY]),
   ]);
   const backHint = el('p', { class: 'hint' });
+  const backOrderRow = el('label', { class: 'field' }, [el('span', { text: 'Back pages' }), backOrder]);
+
+  /* Paper controls that mean nothing on a page the size of the card. */
+  const orientationRow = el('label', { class: 'field' }, [el('span', { text: 'Orientation' }), orientation]);
+  const marginRow = el('label', { class: 'field' }, [el('span', { text: 'Margin (mm)' }), margin]);
+  const gapRow = el('label', { class: 'field' }, [el('span', { text: 'Gap (mm)' }), gap]);
+  const guidesRow = el('label', { class: 'field' }, [el('span', { text: 'Cut guides' }), guides]);
+  const labelsRow = el('label', { class: 'check' }, [pageLabels, ' Number the sheets in the bottom margin']);
+  const cardPageHint = el('p', {
+    class: 'hint',
+    id: 'printCardPageHint',
+    text: 'Each page is one card and its bleed, with no marks — the PDF a print-on-demand service asks for. Set Bleed to what the shop wants (often 3 mm, or ⅛ in = 3.2 mm) and Resolution to 300 dpi.',
+  });
+  const paperHint = el('p', {
+    class: 'hint',
+    text: 'Cards are placed at the size their dpi says they are, so print at 100% — never "fit to page". Bleed is either mirrored out from each card\'s own edges or taken from images that already carry it; either way the guides mark the trim line inside it.',
+  });
+  const gutterfoldOption = [...backMode.options].find((o) => o.value === 'gutterfold');
+  const perCard = () => !!PAGE_SIZES[page.value]?.perCard;
 
   /* The deck list belongs to the folder, so it is looked up when the folder
      changes rather than when the sheets are built — otherwise the first the
@@ -230,15 +254,22 @@ export function openPrintDialog() {
 
   let lastBackMode = backMode.value;
   const syncBacks = () => {
+    const cardPages = perCard();
+    // A card page cannot be folded; fall back to backs on their own pages.
+    gutterfoldOption.disabled = cardPages;
+    if (cardPages && backMode.value === 'gutterfold') backMode.value = 'duplex';
     const mode = backMode.value;
     const duplex = mode === 'duplex';
     backFolderRow.hidden = mode === 'off';
-    flipRow.hidden = !duplex;
-    shiftRow.hidden = !duplex;
+    flipRow.hidden = !duplex || cardPages;
+    shiftRow.hidden = !duplex || cardPages;
+    backOrderRow.hidden = !duplex || !cardPages;
     backHint.hidden = mode === 'off';
-    backHint.textContent = duplex
-      ? 'Print the pages in order, both sides. If the backs land on the wrong cards the printer flips on the other edge; if they are a millimetre or two out, nudge them with the shift boxes.'
-      : 'Fronts print below the fold and backs above it, upside down. Fold on the dashed line, glue the halves together, then cut — backs line up every time, at half the cards per sheet.';
+    backHint.textContent = cardPages
+      ? 'Backs go on their own card pages, in the order the shop asks for. Most want every face first and a back the whole deck shares as one last page; check its guide.'
+      : duplex
+        ? 'Print the pages in order, both sides. If the backs land on the wrong cards the printer flips on the other edge; if they are a millimetre or two out, nudge them with the shift boxes.'
+        : 'Fronts print below the fold and backs above it, upside down. Fold on the dashed line, glue the halves together, then cut — backs line up every time, at half the cards per sheet.';
     // One sheet of paper now carries two pages of output, so say which is
     // which — once, on the way in. Going from duplex to gutterfold is not a
     // reason to overrule someone who has just unticked it.
@@ -249,7 +280,16 @@ export function openPrintDialog() {
     syncBacks();
     describe();
   });
-  syncBacks();
+  const syncPage = () => {
+    const cardPages = perCard();
+    for (const row of [orientationRow, marginRow, gapRow, guidesRow, labelsRow, paperHint]) row.hidden = cardPages;
+    cardPageHint.hidden = !cardPages;
+    syncBacks();
+    // After the back mode may have moved off gutterfold, not before.
+    describe();
+  };
+  on(page, 'change', syncPage);
+  syncPage();
 
   /* Every geometry control changes how many cards fit, so say so immediately
      rather than making the user press Preview to find out. */
@@ -268,6 +308,7 @@ export function openPrintDialog() {
       flipEdge: flipEdge.value,
       shiftXMm: num(shiftX, 0),
       shiftYMm: num(shiftY, 0),
+      backOrder: backOrder.value,
     });
   }
 
@@ -277,6 +318,15 @@ export function openPrintDialog() {
       const [w, h] = plan.trimInches;
       const sides = { off: '', duplex: ' · double-sided', gutterfold: ' · gutterfold' };
       fit.className = 'hint';
+      if (plan.perCard) {
+        const pageIn = plan.pagePoints.map((p) => (p / 72).toFixed(3));
+        fit.textContent =
+          `One card per page · page ${pageIn[0]} × ${pageIn[1]} in` +
+          ` (card ${w.toFixed(3)} × ${h.toFixed(3)} in + bleed)` +
+          ` · ${plan.pageWidth} × ${plan.pageHeight} px` +
+          sides[plan.backMode];
+        return;
+      }
       fit.textContent =
         `${plan.cols} × ${plan.rows} = ${plan.perPage} cards per ${plan.label}` +
         ` · each ${w.toFixed(2)} × ${h.toFixed(2)} in` +
@@ -287,7 +337,7 @@ export function openPrintDialog() {
       fit.textContent = err.message;
     }
   }
-  for (const node of [page, orientation, margin, gap, bleed, dpi, flipEdge, shiftX, shiftY]) {
+  for (const node of [page, orientation, margin, gap, bleed, dpi, flipEdge, shiftX, shiftY, backOrder]) {
     on(node, 'change', describe);
     on(node, 'input', describe);
   }
@@ -308,23 +358,21 @@ export function openPrintDialog() {
       el('h3', { text: '2 · Page' }),
       el('div', { class: 'field-row' }, [
         el('label', { class: 'field' }, [el('span', { text: 'Paper' }), page]),
-        el('label', { class: 'field' }, [el('span', { text: 'Orientation' }), orientation]),
+        orientationRow,
       ]),
       el('div', { class: 'field-row' }, [
-        el('label', { class: 'field' }, [el('span', { text: 'Margin (mm)' }), margin]),
-        el('label', { class: 'field' }, [el('span', { text: 'Gap (mm)' }), gap]),
+        marginRow,
+        gapRow,
         el('label', { class: 'field' }, [el('span', { text: 'Bleed (mm)' }), bleed]),
         el('label', { class: 'field' }, [el('span', { text: 'Bleed comes from' }), bleedFrom]),
       ]),
       el('div', { class: 'field-row' }, [
-        el('label', { class: 'field' }, [el('span', { text: 'Cut guides' }), guides]),
+        guidesRow,
         el('label', { class: 'field' }, [el('span', { text: 'Resolution' }), dpi]),
       ]),
       fit,
-      el('p', {
-        class: 'hint',
-        text: 'Cards are placed at the size their dpi says they are, so print at 100% — never "fit to page". Bleed is either mirrored out from each card\'s own edges or taken from images that already carry it; either way the guides mark the trim line inside it.',
-      }),
+      cardPageHint,
+      paperHint,
     ]),
     el('div', { class: 'subgroup' }, [
       el('h3', { text: '3 · Card backs' }),
@@ -332,7 +380,7 @@ export function openPrintDialog() {
         el('label', { class: 'field' }, [el('span', { text: 'Both sides' }), backMode]),
         backFolderRow,
       ]),
-      el('div', { class: 'field-row' }, [flipRow]),
+      el('div', { class: 'field-row' }, [flipRow, backOrderRow]),
       shiftRow,
       backHint,
       el('p', {
@@ -345,7 +393,7 @@ export function openPrintDialog() {
       el('div', { class: 'field-row' }, [
         el('label', { class: 'field' }, [el('span', { text: 'Format' }), format]),
       ]),
-      el('label', { class: 'check' }, [pageLabels, ' Number the sheets in the bottom margin']),
+      labelsRow,
       el('p', {
         class: 'hint',
         text: api.online
@@ -490,7 +538,9 @@ export function openPrintDialog() {
       const summary =
         `${pages.length} page${pages.length === 1 ? '' : 's'} · ${urls.length} cards` +
         (designs.quantities ? ` from ${designs.urls.length} designs` : '') +
-        (plan.backMode === 'duplex' ? ' · fronts and backs interleaved' : '');
+        (plan.backMode !== 'duplex' ? ''
+          : plan.perCard && plan.backOrder === 'after' ? ' · faces first, then backs'
+            : ' · fronts and backs interleaved');
 
       if (previewOnly) {
         status.textContent = `${summary} · showing page 1`;
@@ -501,7 +551,7 @@ export function openPrintDialog() {
       const written =
         format.value === 'pdf'
           ? await writePDF(pages, plan, stem)
-          : await writePNGs(pages, stem);
+          : await writePNGs(pages, stem, plan);
 
       status.textContent = `${summary} → ${written}`;
       toast(`Print sheet ready: ${written}`, 'ok', 5000);
@@ -526,11 +576,13 @@ async function writePDF(pages, plan, stem) {
       widthPt,
       heightPt,
     })),
-    { title: `${stem} print sheet` }
+    { title: `${stem} ${plan.perCard ? 'cards' : 'print sheet'}` }
   );
 
   const dataURL = pdfDataURL(pdf);
-  const filename = `${stem}-sheets.pdf`;
+  // Its own name, so a shop's file and a home printer's sheets can sit side
+  // by side in exports/print.
+  const filename = `${stem}-${plan.perCard ? 'cards' : 'sheets'}.pdf`;
   if (api.online) {
     const res = await api.exportImage({ filename, dataURL, folder: 'print' });
     return res.path;
@@ -539,16 +591,19 @@ async function writePDF(pages, plan, stem) {
   return filename;
 }
 
-async function writePNGs(pages, stem) {
+async function writePNGs(pages, stem, plan) {
   const written = [];
   let sheet = 0;
   for (let i = 0; i < pages.length; i += 1) {
     // A front and its back belong to the same sheet of paper, so they share a
     // number and differ by their side — the order to feed the printer in.
+    // Card pages are numbered in the order the shop reads them.
     if (pages[i].side !== 'back') sheet += 1;
     const side = pages[i].side === 'front' ? '' : `-${pages[i].side}`;
     const dataURL = pages[i].canvas.toDataURL('image/png');
-    const filename = `${stem}-sheet-${String(sheet).padStart(2, '0')}${side}.png`;
+    const filename = plan.perCard
+      ? `${stem}-page-${String(i + 1).padStart(3, '0')}.png`
+      : `${stem}-sheet-${String(sheet).padStart(2, '0')}${side}.png`;
     if (api.online) {
       const res = await api.exportImage({ filename, dataURL, folder: 'print' });
       written.push(res.path);

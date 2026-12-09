@@ -380,8 +380,8 @@ function bindShadow() {
 /* ----------------------------------------------------------------- text -- */
 
 function bindText() {
-  bindInput('pText', (n) => {
-    expandTyped(n);
+  bindInput('pText', (n, e) => {
+    expandTyped(n, e);
     apply((o) => {
       if (!isText(o)) return;
       o.set('text', o.tcgUppercase ? n.value.toUpperCase() : n.value);

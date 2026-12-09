@@ -140,9 +140,9 @@ function render(force) {
       });
       area.value = fieldValue(field.id);
       guardSwitch(area, field.id);
-      on(area, 'input', () => {
+      on(area, 'input', (e) => {
         if (heldBySwitch(area, field.id)) return;
-        expandTyped(area);
+        expandTyped(area, e);
         setFieldText(field.id, area.value);
       });
       item.append(area);
@@ -152,9 +152,9 @@ function render(force) {
       });
       input.value = fieldValue(field.id);
       guardSwitch(input, field.id);
-      on(input, 'input', () => {
+      on(input, 'input', (e) => {
         if (heldBySwitch(input, field.id)) return;
-        expandTyped(input);
+        expandTyped(input, e);
         setFieldText(field.id, input.value);
       });
       item.append(input);

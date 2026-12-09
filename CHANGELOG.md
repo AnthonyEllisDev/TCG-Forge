@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.26.0 — one card per page for print shops
+
+- **One card per page.** The print dialog's **Paper** list has a new
+  choice, *One card per page (print shops)*: a PDF in which every page is
+  one card and its bleed — nothing else, no marks — which is the file most
+  print-on-demand services ask for. A 2.5 × 3.5 in card with 3 mm of bleed
+  makes 2.736 × 3.736 in pages. Backs go on their own pages, in the order
+  the shop wants: every face first with a back the whole deck shares as one
+  last page, or each face followed by its back. Copies, every source and
+  mirrored bleed work as they do on paper; the file is
+  `<name>-cards.pdf`, beside the sheets. See
+  [`docs/PRINT.md`](docs/PRINT.md#one-card-per-page).
+
+### Fixed
+
+- **Ctrl+Z in a text box could not undo Ctrl+B, Ctrl+I, an icon from the
+  palette or a typed `{name}`** — and after one of them, not even the typing
+  before it. Each of these now changes the box the way typing does, so the
+  box's own undo takes it back one step at a time; undoing a `{name}` that
+  became an icon gives back the name as typed.
+- **Batch file names spelled out bold and italic tags.** A row titled
+  `<b>Lightning Bolt</b>` was saved as `b-lightning-bolt-b.png`; it is now
+  `lightning-bolt.png`, as *Export* already named it.
+- **The Layers panel showed `<b>` and `<i>` in an unnamed text layer's
+  name.** It shows the words.
+
 ## 0.25.0 — bold and italic words
 
 - **Bold and italic words in text.** Wrap words in `<b>…</b>` or `<i>…</i>`
