@@ -66,7 +66,8 @@ to cover the slot and clipped to it, so swapping images never breaks the design.
 Any layout you build can be saved as a template. A layer can follow a field,
 too — a cost gem shown only when the card has a cost, a stats plate that
 disappears from spells — so an empty spreadsheet cell removes the ornament as
-well as the words. And a text layer can number itself: give it a pattern like
+well as the words. It can follow what a field *says* as well: a gold gem only
+while the rarity reads "rare", a frame for each card type. And a text layer can number itself: give it a pattern like
 `{n:3}/{total}` and every card shows its own place in the set — `007/060` —
 through reordering, batch runs, exports and print sheets, with nothing typed by
 hand.

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.27.0 — layers shown by a field's value
+
+- **A layer can follow what a field says.** Properties → Layer → **Show
+  this layer** now offers *Only when “rarity” is…* and *is not…* for every
+  text field, with a **Value** box: a gold set symbol shown only while the
+  rarity is `rare`, a red frame only while the colour is `red`, a stats plate
+  on every card that is not a `spell`. Case, spacing and `<b>`/`<i>` tags
+  are ignored and an icon matches its `{name}`, so a spreadsheet's `Rare `
+  and the UPPERCASE toggle's `RARE` both count. Every card, batch row,
+  export and print decides for itself, as with filled and empty. The Layers
+  panel marks such a layer `if rarity = rare`. See
+  [`docs/TEMPLATES.md`](docs/TEMPLATES.md#conditional-layers).
+
+### Fixed
+
+- **Card pages printed a shared back once per copy when the folder held a
+  single design.** A folder whose deck asks for three copies of one card,
+  printed one card per page with one back and *faces first, then the
+  backs*, made six pages — a back after every copy — instead of three faces
+  and the one shared back.
+
 ## 0.26.0 — one card per page for print shops
 
 - **One card per page.** The print dialog's **Paper** list has a new

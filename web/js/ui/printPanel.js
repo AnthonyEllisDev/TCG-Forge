@@ -509,11 +509,14 @@ export function openPrintDialog() {
 
       // Backs pair against designs and are then repeated with them, so "one
       // back per card" keeps meaning one per design rather than one per copy.
+      // A single back is the shared back even when there is a single design:
+      // repeating it would turn a card page's "shared back once" into a back
+      // page per copy, and every other layout repeats one back anyway.
       const urls = designs.quantities
         ? expandByQuantity(designs.urls, designs.quantities)
         : designs.urls;
       const pairedBacks =
-        designs.quantities && backs.length === designs.urls.length
+        designs.quantities && backs.length > 1 && backs.length === designs.urls.length
           ? expandByQuantity(backs, designs.quantities)
           : backs;
 

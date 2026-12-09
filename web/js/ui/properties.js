@@ -6,7 +6,7 @@
 
 import { $, $$, clamp, isHex, on, toHex } from '../util/dom.js';
 import { bus, EVT } from '../util/bus.js';
-import { editor } from '../core/editor.js';
+import { editor, formatShowIf, parseShowIf } from '../core/editor.js';
 import { state } from '../core/state.js';
 import { history } from '../core/history.js';
 import { assets } from '../core/assets.js';
@@ -680,15 +680,25 @@ function loadImageElement(url) {
 
 function bindMeta() {
   bindInput('pShowIf', (n) => {
+    const rule = showIfRule();
     apply((o) => {
-      o.set('tcgShowIf', n.value || undefined);
+      o.set('tcgShowIf', rule || undefined);
       // The condition was holding the layer out of sight; without one it is
       // simply a layer again, and a layer nobody hid should be seen.
-      if (!n.value) o.set('visible', true);
+      if (!rule) o.set('visible', true);
     });
-    // The Visible box changes hands with the condition, so redraw the panel.
+    // The Visible box changes hands with the condition, and the value box
+    // shows only for an "is" rule, so redraw the panel.
     sync();
+    if (wantsValue(n.value)) el('pShowIfValue')?.focus();
   }, 'change');
+  // Committed on every keystroke, like the name box, so a click on another
+  // layer cannot carry the typing away with the selection.
+  bindInput('pShowIfValue', () => {
+    if (!wantsValue(el('pShowIf')?.value)) return;
+    const rule = showIfRule();
+    apply((o) => o.set('tcgShowIf', rule || undefined));
+  });
   // On every keystroke, not on `change`: clicking another layer on the canvas
   // changes the selection on mousedown, before the box loses focus, so the
   // resync wrote the new layer's name over the typing and `change` never came.
@@ -924,10 +934,18 @@ function syncArc(obj) {
 function syncShowIf(obj) {
   const select = el('pShowIf');
   if (!select) return;
-  const current = obj.tcgShowIf || '';
-  const slots = collectFields().map((f) => f.id).filter((id) => id !== obj.tcgSlot);
+  const rule = parseShowIf(obj.tcgShowIf);
+  // A value rule is chosen in the list without its value, which has a box.
+  const current = rule ? formatShowIf({ ...rule, value: rule.value === undefined ? undefined : '' }) : '';
+  const fields = collectFields().filter((f) => f.id !== obj.tcgSlot);
+  const slots = fields.map((f) => f.id);
   const values = [''];
-  for (const slot of slots) values.push(slot, `!${slot}`);
+  for (const field of fields) {
+    values.push(field.id, `!${field.id}`);
+    // Pictures are filled or empty; only words can be compared with a value.
+    // A name with "=" in it would read back as a value rule on another slot.
+    if (field.type !== 'image' && !field.id.includes('=')) values.push(`${field.id}=`, `!${field.id}=`);
+  }
   if (current && !values.includes(current)) values.push(current);
 
   select.innerHTML = '';
@@ -940,25 +958,55 @@ function syncShowIf(obj) {
   select.value = current;
   select.disabled = !slots.length && !current;
 
+  const valueBox = el('pShowIfValue');
+  const asksValue = rule?.value !== undefined;
+  el('pShowIfValueRow').hidden = !asksValue;
+  // Skip the box while it is being typed in for this layer — but not when
+  // the selection moved under the caret (a canvas click changes it before
+  // the box blurs), and never leave old words in a hidden box.
+  if (valueBox && (!asksValue || document.activeElement !== valueBox || valueShownFor !== obj)) {
+    valueBox.value = asksValue ? rule.value : '';
+  }
+  valueShownFor = obj;
+
   // Visibility is the condition's to decide, so a Visible box that the next
   // keystroke would overrule is not offered.
   const visible = el('pVisible');
   if (visible) visible.disabled = !!current;
   setText(
     'pShowIfHint',
-    current
-      ? 'Shown and hidden by its field. Every card in a batch run decides for itself.'
-      : slots.length
-        ? 'Tie an ornament to a field: a cost gem that only appears when the card has a cost.'
+    asksValue
+      ? 'Shown by what the field says: case, spacing and <b>/<i> tags are ignored. Every card decides for itself.'
+      : current
+        ? 'Shown and hidden by its field. Every card in a batch run decides for itself.'
+        : slots.length
+          ? 'Tie an ornament to a field: a cost gem that only appears when the card has a cost.'
         : 'Give a text layer a field slot first; then other layers can follow it.'
   );
 }
 
 function showIfLabel(value) {
-  if (!value) return 'Always';
-  return value.startsWith('!')
-    ? `Only when “${value.slice(1)}” is empty`
-    : `Only when “${value}” is filled`;
+  const rule = parseShowIf(value);
+  if (!rule) return 'Always';
+  if (rule.value !== undefined) {
+    return `Only when “${rule.slot}” ${rule.negate ? 'is not' : 'is'}…`;
+  }
+  return rule.negate
+    ? `Only when “${rule.slot}” is empty`
+    : `Only when “${rule.slot}” is filled`;
+}
+
+/** The layer whose rule the value box last showed. */
+let valueShownFor = null;
+
+/** Whether a choice in the list is a value rule, which needs the value box. */
+const wantsValue = (choice) => parseShowIf(choice)?.value !== undefined;
+
+/** The rule the list and the value box describe together. */
+function showIfRule() {
+  const choice = el('pShowIf')?.value || '';
+  if (!wantsValue(choice)) return choice;
+  return formatShowIf({ ...parseShowIf(choice), value: el('pShowIfValue')?.value ?? '' });
 }
 
 function num(value) {

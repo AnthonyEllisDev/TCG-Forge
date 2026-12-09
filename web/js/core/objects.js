@@ -16,7 +16,8 @@
  *   tcgArc    - degrees of circle a text box's words are bent along (see
  *               core/arc.js); absent for straight text
  *   tcgShowIf - a slot name: the layer is shown only while that slot holds
- *               something ("!slot" inverts it). See editor.applyConditions().
+ *               something ("!slot" inverts it), or "slot=value" while its words
+ *               are that value. See editor.applyConditions().
  *   tcgPlaceholder - on artwork placed into a slot, the serialised layer it
  *               replaced (usually the dashed art box), so the slot can be
  *               emptied again — which is what switching to a card with no art

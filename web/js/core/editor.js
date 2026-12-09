@@ -7,9 +7,9 @@
 import { bus, EVT } from '../util/bus.js';
 import { clamp, round } from '../util/dom.js';
 import { state } from './state.js';
-import { expandIcons } from './icons.js';
+import { collapseIcons, expandIcons } from './icons.js';
 import { arcGeometry, cleanArc, textHeightOf } from './arc.js';
-import './markup.js';
+import { plainText } from './markup.js';
 import { AXES, MAX_GUIDES, cleanGuides, guideAt, noGuides } from './guides.js';
 import {
   CUSTOM_PROPS,
@@ -1177,8 +1177,22 @@ class Editor {
   }
 
   /**
+   * Whether a parsed condition holds, before any `!`. A slot whose own name
+   * contains `=` was a plain filled/empty rule before value rules existed,
+   * so a rule that names one whole keeps that meaning.
+   */
+  conditionMet(rule) {
+    if (rule.value === undefined) return slotFilled(this.findBySlot(rule.slot));
+    const whole = this.findBySlot(rule.raw);
+    if (whole.length) return slotFilled(whole);
+    const words = this.findBySlot(rule.slot).find(isTextObject);
+    return conditionText(words?.text) === conditionText(rule.value);
+  }
+
+  /**
    * Show or hide every layer whose `tcgShowIf` names a slot, by whether that
-   * slot holds anything right now.
+   * slot holds anything right now — or, for a `slot=value` rule, by whether
+   * its words are that value.
    *
    * This is what lets a spreadsheet leave a cell blank and lose the ornament
    * behind it — the gem under a cost, the plate under power and toughness —
@@ -1194,7 +1208,7 @@ class Editor {
     for (const obj of this.objects()) {
       const rule = parseShowIf(obj.tcgShowIf);
       if (!rule) continue;
-      const shown = slotFilled(this.findBySlot(rule.slot)) !== rule.negate;
+      const shown = this.conditionMet(rule) !== rule.negate;
       if ((obj.visible !== false) === shown) continue;
       obj.set('visible', shown);
       changed = true;
@@ -1408,12 +1422,36 @@ function nearest(edges, targets, tolerance) {
   return best;
 }
 
-/** `"cost"` → shown while cost is filled; `"!cost"` → shown while it is empty. */
+/**
+ * `"cost"` → shown while cost is filled; `"!cost"` → shown while it is empty;
+ * `"rarity=rare"` → shown while rarity reads "rare"; `"!rarity=rare"` → shown
+ * while it reads anything else. One comparison, deliberately: a rule is a
+ * field and a value, never an expression.
+ */
 export function parseShowIf(value) {
-  const raw = String(value ?? '').trim();
-  const negate = raw.startsWith('!');
-  const slot = (negate ? raw.slice(1) : raw).trim();
-  return slot ? { slot, negate } : null;
+  const text = String(value ?? '').trim();
+  const negate = text.startsWith('!');
+  const raw = (negate ? text.slice(1) : text).trim();
+  const at = raw.indexOf('=');
+  if (at < 0) return raw ? { slot: raw, negate, raw } : null;
+  const slot = raw.slice(0, at).trim();
+  return slot ? { slot, negate, raw, value: raw.slice(at + 1).trim() } : null;
+}
+
+/** Build the stored form of a rule; the inverse of parseShowIf(). */
+export function formatShowIf({ slot, negate = false, value } = {}) {
+  const name = String(slot ?? '').trim();
+  if (!name) return '';
+  return `${negate ? '!' : ''}${name}${value === undefined ? '' : `=${String(value).trim()}`}`;
+}
+
+/**
+ * Words as a condition compares them: tags and icons as typed (`{gem}`, not
+ * the font's private character), spacing and case ignored — so "Rare", a
+ * spreadsheet's "rare " and the UPPERCASE toggle's "RARE" are one value.
+ */
+export function conditionText(text) {
+  return plainText(collapseIcons(String(text ?? ''))).replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
 /**

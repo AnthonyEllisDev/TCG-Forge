@@ -92,6 +92,10 @@ it.
   one card and its bleed, with no marks, faces first and a shared back once
   or each face followed by its back. See
   [`PRINT.md`](PRINT.md#one-card-per-page).
+- **Layers shown by a field's value** (0.27.0) — a layer appears only while
+  a field says a given value (or anything but it), so rarity symbols and
+  frames per card type follow the spreadsheet. See
+  [`TEMPLATES.md`](TEMPLATES.md#conditional-layers).
 
 ## Next
 

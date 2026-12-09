@@ -127,8 +127,10 @@ function render({ force = false } = {}) {
     if (rule) {
       row.append(el('span', {
         class: 'layer-slot layer-cond',
-        text: `${rule.negate ? 'unless' : 'if'} ${rule.slot}`,
-        title: `Shown only when “${rule.slot}” is ${rule.negate ? 'empty' : 'filled'}`,
+        text: `${rule.negate ? 'unless' : 'if'} ${rule.slot}${rule.value === undefined ? '' : ` = ${rule.value}`}`,
+        title: rule.value === undefined
+          ? `Shown only when “${rule.slot}” is ${rule.negate ? 'empty' : 'filled'}`
+          : `Shown only when “${rule.slot}” ${rule.negate ? 'is not' : 'is'} “${rule.value}”`,
       }));
     }
 

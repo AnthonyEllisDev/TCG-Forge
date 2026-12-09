@@ -31,16 +31,33 @@ layer**:
   stats plate that should not appear on a spell.
 - **Only when “cost” is empty** — the reverse: a "no cost" marker, or a
   decorative filler for a card with nothing in that box.
+- **Only when “rarity” is…** — the layer is on the card while the field
+  says exactly what you type in the **Value** box that appears: a gold set
+  symbol while `rarity` is `rare`, a red frame while `colour` is `red`. One
+  layer per value, so a set with three rarities has three symbols stacked in
+  one place, each following its own value.
+- **Only when “rarity” is not…** — the reverse: the plain plate on every
+  card that is not a `spell`.
+
+A value is compared with the field's words as a reader sees them: case and
+spacing do not matter, `<b>`/`<i>` tags are ignored, and an icon matches
+its `{name}` — so `Rare`, a spreadsheet's `rare ` and the UPPERCASE
+toggle's `RARE` are all `rare`. The whole field must match: `rare` does not
+match `rare-ish`, and an empty value matches an empty field. Pictures can
+only be filled or empty; the value choices are offered for text fields.
 
 It is stored as `tcgShowIf` on the layer: the slot's name, or the name with a
-leading `!` for the reverse. Whitespace alone counts as empty, and so does an
+leading `!` for the reverse, followed by `=value` for a value rule
+(`rarity=rare`, `!type=spell`). A file with a value rule opened in a version
+before 0.27.0 shows that layer on no card. Whitespace alone counts as empty, and so does an
 art slot still holding the template's placeholder box. The condition is
 re-checked on every change, so typing in a field, loading a project, and every
 row of a batch run each decide for themselves — a batch file only has to leave a
 cell blank.
 
 A conditional layer's visibility belongs to its condition. The Layers panel
-marks it `if cost` or `unless cost` and greys out its eye toggle; set the
+marks it `if cost` or `unless cost` (`if rarity = rare` for a value rule)
+and greys out its eye toggle; set the
 condition back to **Always** to hide or show it by hand again.
 
 The Classic Spell template uses both kinds of ornament: its cost gem follows

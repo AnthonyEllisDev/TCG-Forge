@@ -8675,6 +8675,217 @@ try {
     JSON.stringify({ cardPageUi, cardPagePdf }));
   await pagesFresh();
 
+  /* ---- 0.27.0: a shared back with one design, layers shown by a value ---- */
+  /* A folder whose deck asks for three copies of its one design, printed as
+     card pages with one back and "faces, then the backs": the one back was
+     taken for a back per design and repeated per copy, so the PDF had a back
+     page after every face's copy (6 pages) instead of one shared back (4). */
+  await pagesFresh();
+  await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const swatch = (colour) => {
+      const c = document.createElement('canvas');
+      c.width = 75; c.height = 105;
+      const x = c.getContext('2d');
+      x.fillStyle = colour; x.fillRect(0, 0, 75, 105);
+      return c.toDataURL('image/png');
+    };
+    await api.exportImage({ filename: 'fire.png', dataURL: swatch('#c03020'), folder: 'smoke-one-design', overwrite: true });
+    await api.writeJSON('exports/smoke-one-design/deck.json',
+      { format: 'tcgforge.deck', cards: [{ file: 'fire.png', qty: 3 }] });
+    await api.exportImage({ filename: 'back.png', dataURL: swatch('#203080'), folder: 'smoke-one-design-back', overwrite: true });
+  });
+  await page.click('[data-action="print-sheet"]');
+  await page.waitForFunction(() => document.querySelector('#printFolder option[value="exports/smoke-one-design"]'),
+    null, { timeout: 5000 }).catch(() => {});
+  await page.selectOption('#printSource', 'folder');
+  await page.selectOption('#printFolder', 'exports/smoke-one-design');
+  await page.selectOption('#printPage', 'card');
+  await page.selectOption('#printBackMode', 'duplex');
+  await page.selectOption('#printBackFolder', 'exports/smoke-one-design-back', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printBackOrder', 'after');
+  await page.waitForFunction(() => /asks for 3 cards/.test(document.getElementById('printDeckHint')?.textContent || ''),
+    null, { timeout: 5000 }).catch(() => {});
+  for (const button of await page.$$('#modalFoot .btn')) {
+    if ((await button.textContent()) === 'Preview') { await button.click(); break; }
+  }
+  await page.waitForFunction(() => /showing page|failed/.test(document.getElementById('printStatus')?.textContent || ''),
+    null, { timeout: 20000 }).catch(() => {});
+  const oneDesignBack = { status: await page.$eval('#printStatus', (node) => node.textContent).catch(() => '') };
+  await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    (await import('/js/ui/dialogs.js')).closeModal();
+    await api.trash('exports/smoke-one-design').catch(() => {});
+    await api.trash('exports/smoke-one-design-back').catch(() => {});
+  });
+  check('card pages from a one-design deck print its shared back once, not once per copy',
+    /^4 pages · 3 cards from 1 design/.test(oneDesignBack.status) && /faces first, then backs/.test(oneDesignBack.status),
+    JSON.stringify(oneDesignBack));
+
+  /* A layer shown by what a field says: Classic Spell with a "rarity" field
+     added, a green marker shown only while rarity is "rare", and its mirror
+     shown while it is anything else. Read the rendered pixel, not the flag;
+     case, spacing, tags and icons as typed all compare as the same value. */
+  await pagesFresh();
+  const valueRule = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    const p = await import('/js/core/project.js');
+    const field = editor.insert('text');
+    field.set({ tcgSlot: 'rarity', left: 60, top: 980 });
+    const marker = (name, rule, colour, left) => {
+      const box = editor.insert('rect');
+      box.set({ tcgName: name, tcgShowIf: rule, fill: colour, left, top: 420, width: 60, height: 60, strokeWidth: 0 });
+      return box;
+    };
+    marker('Rare gem', 'rarity=Rare', '#00ff00', 200);
+    marker('Not rare', '!rarity=rare', '#ff00ff', 500);
+    marker('Gem rune', 'rarity={gem}', '#0000ff', 350);
+    editor.touch();
+    const pixel = async (x) => {
+      const img = new Image();
+      await new Promise((r) => { img.onload = r; img.src = editor.toDataURL({ multiplier: 1 }); });
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      return Array.from(ctx.getImageData(x, 450, 1, 1).data.slice(0, 3)).join(',');
+    };
+    const seen = async () => [
+      (await pixel(230)) === '0,255,0' ? 'R' : '-',
+      (await pixel(530)) === '255,0,255' ? 'N' : '-',
+      (await pixel(380)) === '0,0,255' ? 'G' : '-',
+    ].join('');
+    const out = {};
+    for (const value of ['Rare', '  RARE ', '<b>rare</b>', 'Common', '', '{gem}', 'rare-ish']) {
+      t.setFieldText('rarity', value);
+      out[value || '(empty)'] = await seen();
+    }
+    // The UPPERCASE toggle writes "RARE" into the layer; still rare.
+    field.set('tcgUppercase', true);
+    t.setFieldText('rarity', 'rare');
+    out.uppercase = await seen();
+    field.set('tcgUppercase', false);
+
+    // A slot whose own name has "=" in it keeps the old filled/empty rule.
+    const odd = editor.insert('text');
+    odd.set({ tcgSlot: 'a=b', left: 60, top: 60 });
+    const oddProbe = editor.insert('rect');
+    oddProbe.set({ tcgShowIf: 'a=b', left: 600, top: 60, width: 20, height: 20 });
+    t.setFieldText('a=b', 'anything');
+    const oddFilled = oddProbe.visible;
+    t.setFieldText('a=b', '');
+    const oddEmpty = oddProbe.visible;
+    editor.remove(odd); editor.remove(oddProbe);
+
+    t.setFieldText('rarity', 'Rare');
+    const saved = await p.serializeProject({ embed: false });
+    t.setFieldText('rarity', 'Common');
+    await p.applyProject(saved);
+    const rules = editor.objects().filter((o) => /^(Rare gem|Not rare|Gem rune)$/.test(o.tcgName))
+      .map((o) => o.tcgShowIf).join('|');
+    out.reloaded = await seen();
+    return { out, oddFilled, oddEmpty, rules };
+  });
+  check('a layer can be shown by the value of a field, case, spacing, tags and icons aside',
+    valueRule.out.Rare === 'R--' && valueRule.out['  RARE '] === 'R--' && valueRule.out['<b>rare</b>'] === 'R--' &&
+      valueRule.out.Common === '-N-' && valueRule.out['(empty)'] === '-N-' && valueRule.out['{gem}'] === '-NG' &&
+      valueRule.out['rare-ish'] === '-N-' && valueRule.out.uppercase === 'R--' &&
+      valueRule.oddFilled === true && valueRule.oddEmpty === false &&
+      valueRule.rules === 'rarity=Rare|!rarity=rare|rarity={gem}' && valueRule.out.reloaded === 'R--',
+    JSON.stringify(valueRule));
+
+  /* Every row of a batch run decides for itself: one rare, one common. */
+  const valueBatch = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const b = await import('/js/core/batch.js');
+    const res = await b.runBatch({
+      rows: [{ title: 'Shiny', rarity: 'rare' }, { title: 'Plain', rarity: 'common' }],
+      mapping: { title: 'title', rarity: 'rarity' },
+      options: { multiplier: 1, pattern: '{n:3}', subfolder: 'smoke-value-rule' },
+    });
+    const sample = async (path) => {
+      const img = new Image();
+      await new Promise((r, j) => { img.onload = r; img.onerror = j; img.src = `/files/${path}?t=${Date.now()}`; })
+        .catch(() => null);
+      if (!img.width) return null;
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      return [230, 530].map((x) => Array.from(ctx.getImageData(x, 450, 1, 1).data.slice(0, 3)).join(',')).join(' ');
+    };
+    const rows = [];
+    for (const r of res.rendered) rows.push(await sample(r.path));
+    await window.TCGForge.api.trash(`exports/${res.folder}`).catch(() => {});
+    const gem = editor.objects().find((o) => o.tcgName === 'Rare gem');
+    return { rows, after: gem?.visible };
+  });
+  check('a batch run shows a value-ruled layer only on the rows whose cell has that value',
+    valueBatch.rows.length === 2 && valueBatch.rows[0]?.startsWith('0,255,0 ') && !valueBatch.rows[0]?.endsWith(' 255,0,255') &&
+      valueBatch.rows[1]?.endsWith(' 255,0,255') && !valueBatch.rows[1]?.startsWith('0,255,0 ') &&
+      valueBatch.after === true,
+    JSON.stringify(valueBatch));
+
+  /* The control: Properties offers "is…" and "is not…" for a text field (not
+     for a picture), the value box appears, typing into it is the rule, the
+     list can turn it round without losing the value, and Always puts it away. */
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    editor.select(editor.objects().find((o) => o.tcgName === 'Rare gem'));
+  });
+  await page.waitForTimeout(150);
+  const valueUi = await page.evaluate(() => {
+    const options = Array.from(document.querySelector('#pShowIf').options).map((o) => o.value);
+    return {
+      chosen: document.querySelector('#pShowIf').value,
+      boxValue: document.querySelector('#pShowIfValue').value,
+      boxShown: document.querySelector('#pShowIfValueRow').checkVisibility(),
+      offersText: options.includes('rarity=') && options.includes('!rarity='),
+      offersArt: options.some((o) => /^!?art=/.test(o)),
+      badge: Array.from(document.querySelectorAll('#layerList .layer-cond')).map((n) => n.textContent),
+    };
+  });
+  await page.fill('#pShowIfValue', '');
+  await page.click('#pShowIfValue');
+  await page.keyboard.type('Mythic');
+  valueUi.typed = await page.evaluate(() => window.TCGForge.editor.objects().find((o) => o.tcgName === 'Rare gem').tcgShowIf);
+  await page.selectOption('#pShowIf', '!rarity=');
+  valueUi.turned = await page.evaluate(() => ({
+    rule: window.TCGForge.editor.objects().find((o) => o.tcgName === 'Rare gem').tcgShowIf,
+    focus: document.activeElement?.id,
+    badge: Array.from(document.querySelectorAll('#layerList .layer-cond')).map((n) => n.textContent),
+  }));
+  await page.selectOption('#pShowIf', '');
+  valueUi.cleared = await page.evaluate(() => ({
+    rule: window.TCGForge.editor.objects().find((o) => o.tcgName === 'Rare gem').tcgShowIf ?? null,
+    boxShown: document.querySelector('#pShowIfValueRow').checkVisibility(),
+  }));
+  await page.selectOption('#pShowIf', 'rarity=');
+  await page.keyboard.type('rare');
+  valueUi.again = await page.evaluate(() => window.TCGForge.editor.objects().find((o) => o.tcgName === 'Rare gem').tcgShowIf);
+  // The selection moves while the caret is still in the box (a canvas click
+  // does that on mousedown): the box must show the other layer's value, or
+  // the next keystroke writes this layer's rule onto it.
+  valueUi.moved = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    editor.select(editor.objects().find((o) => o.tcgName === 'Gem rune'));
+    return { focus: document.activeElement?.id, box: document.querySelector('#pShowIfValue').value };
+  });
+  await page.keyboard.type('!');
+  valueUi.moved.rule = await page.evaluate(() => window.TCGForge.editor.objects().find((o) => o.tcgName === 'Gem rune').tcgShowIf);
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: 'smoke-value-rule.png' });
+  check('properties sets a value rule from the list and the value box, and the layer list names it',
+    valueUi.chosen === 'rarity=' && valueUi.boxValue === 'Rare' && valueUi.boxShown && valueUi.offersText &&
+      !valueUi.offersArt && valueUi.badge.includes('if rarity = Rare') && valueUi.badge.includes('unless rarity = rare') &&
+      valueUi.typed === 'rarity=Mythic' && valueUi.turned.rule === '!rarity=Mythic' &&
+      valueUi.turned.focus === 'pShowIfValue' && valueUi.turned.badge.includes('unless rarity = Mythic') &&
+      valueUi.cleared.rule === null && valueUi.cleared.boxShown === false && valueUi.again === 'rarity=rare' &&
+      valueUi.moved.focus === 'pShowIfValue' && valueUi.moved.box === '{gem}' && valueUi.moved.rule === 'rarity={gem}!',
+    JSON.stringify(valueUi));
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

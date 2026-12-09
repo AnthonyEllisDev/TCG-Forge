@@ -165,7 +165,7 @@ Fabric serialises its own properties. TCG Forge adds a small set, listed in
 | `tcgUppercase` | force uppercase on field updates |
 | `tcgClip` | clip this layer to the card rectangle |
 | `tcgCardClip` | marks the clipPath `tcgClip` installed, so it can be removed again |
-| `tcgShowIf` | a slot name (`"cost"`, or `"!cost"` for the reverse): the layer is shown only while that slot is filled |
+| `tcgShowIf` | a slot name (`"cost"`, or `"!cost"` for the reverse): the layer is shown only while that slot is filled; `"rarity=rare"` (or `"!rarity=rare"`) compares the slot's words with a value instead |
 | `tcgNumbering` | a pattern (`"{n:3}/{total}"`): the text layer's text is written from the card's place in its set |
 | `tcgIconColors` | on a text layer: a colour per icon name (`{"gem": "#3fa0ff"}`, `"*"` for every other icon), applied as the text is drawn |
 | `tcgArc` | on a text box: degrees of circle its width spans (positive arches, negative smiles); the curve is made from it, never saved |
@@ -376,7 +376,10 @@ History is locked for the duration, so a 200-card run does not flood undo.
 
 Conditional layers need nothing from the batch renderer either.
 `editor.applyConditions()` shows or hides every layer carrying a `tcgShowIf` by
-whether its slot holds anything, and `editor.touch()` calls it on every change —
+whether its slot holds anything — or, for a `slot=value` rule (0.27.0),
+whether its words are that value, compared by `conditionText()` (tags and
+icons as typed, case and spacing ignored) — and `editor.touch()` calls it on
+every change —
 so the `setFieldText` a row goes through has already settled the ornaments by
 the time the card is rendered, and the snapshot restore puts them back after.
 
