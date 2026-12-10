@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.28.0 — text that does not fit
+
+- **A smallest size for auto-fit, and a warning when the words still do not
+  fit.** Properties → Typography has a **Smallest size** box beside
+  *Auto-fit text to box*: long rules text shrinks down to it and no
+  further. Words that still do not fit run past their box instead of
+  printing at 6 px, and are outlined in red on the canvas (never in an
+  export), named in Card Fields with a **Select** button, listed by card
+  number when exporting every card (`text too long to fit on cards #4,
+  #12`), and marked in a batch run's log. Left empty, auto-fit shrinks to
+  6 px as before. See
+  [`docs/TEMPLATES.md`](docs/TEMPLATES.md#text-that-does-not-fit).
+
+### Fixed
+
+- **Renaming a field's slot emptied that field on every other card.** The
+  other cards kept their words under the old name, so visiting one showed
+  the renamed field empty and saved it so — the words were gone for good.
+  A rename now carries every card's words and art framing to the new name,
+  a layer whose condition names the slot follows it, and typing a name
+  through another field's on the way (`rules` before `rules2`) no longer
+  touches that field.
+- **A slot named with a leading `!` was offered as four conditions that
+  named a different slot.** `!foil` reads back as "foil is empty", so such a
+  slot is no longer offered in *Show this layer*.
+
 ## 0.27.0 — layers shown by a field's value
 
 - **A layer can follow what a field says.** Properties → Layer → **Show

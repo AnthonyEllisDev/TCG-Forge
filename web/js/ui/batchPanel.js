@@ -488,11 +488,12 @@ async function start(options) {
       mapping,
       options,
       shouldCancel: () => cancelRequested,
-      onProgress: ({ status, name, error }) => {
+      onProgress: ({ status, name, error, overflow }) => {
         if (status === 'done') {
           done += 1;
           setProgress(done, table.rows.length);
-          logLine(`✓ ${name}`);
+          if (overflow?.length) logLine(`! ${name} — text too long to fit: ${overflow.join(', ')}`, 'warn');
+          else logLine(`✓ ${name}`);
         } else if (status === 'failed') {
           done += 1;
           setProgress(done, table.rows.length);
@@ -510,11 +511,12 @@ async function start(options) {
       `${result.rendered.length} cards rendered in ${seconds}s → ${where}` +
         (result.deckPath ? ` · deck list of ${copies} copies → ${result.deckPath}` : '') +
         (result.failed.length ? ` · ${result.failed.length} failed` : '') +
+        (result.overflow.length ? ` · ${result.overflow.length} with text too long to fit (marked in the log)` : '') +
         (cancelRequested ? ' · cancelled' : ''),
-      result.failed.length ? 'warn' : ''
+      result.failed.length || result.overflow.length ? 'warn' : ''
     );
     toast(`Batch complete: ${result.rendered.length} of ${table.rows.length} cards from ${sourceName}.`,
-      result.failed.length ? 'warn' : 'ok', 5000);
+      result.failed.length || result.overflow.length ? 'warn' : 'ok', 5000);
   } catch (err) {
     setStatus(`Batch failed: ${err.message}`, 'warn');
     toast(`Batch failed: ${err.message}`, 'err');

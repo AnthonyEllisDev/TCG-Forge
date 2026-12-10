@@ -259,6 +259,10 @@
             <span id="cardMissingText"></span>
             <button class="btn tiny" id="cardMissingFind" type="button" title="Point the cards at where their missing pictures are now">Relink…</button>
           </div>
+          <div id="cardOverflow" class="card-overflow" hidden>
+            <span id="cardOverflowText"></span>
+            <button class="btn tiny" id="cardOverflowSelect" type="button" title="Select the text that does not fit, to see its smallest size in Properties">Select</button>
+          </div>
           <div id="iconPalette" class="icon-palette" hidden></div>
           <p class="hint" id="fieldHint">Load a template with named slots and its editable fields appear here.</p>
         </div>
@@ -450,7 +454,11 @@
                 <button class="btn tiny" type="button" id="pArcFlat" disabled>Straighten</button>
               </div>
               <p class="hint" id="pArcHint" hidden>Bends the words along a circle: above zero arches them like a banner, below zero curves them like a smile.</p>
-              <label class="check" title="Shrink the font until the text fits the box height"><input type="checkbox" id="pAutoFit"> Auto-fit text to box</label>
+              <div class="field-row">
+                <label class="check" title="Shrink the font until the text fits the box height"><input type="checkbox" id="pAutoFit"> Auto-fit text to box</label>
+                <label class="field" title="Auto-fit never makes the words smaller than this. Words that still do not fit are outlined in red and named when the cards are exported."><span>Smallest size</span>
+                  <input type="number" id="pFitMin" min="1" max="400" step="1" placeholder="6"></label>
+              </div>
               <label class="field"><span>Field slot (for templates)</span>
                 <input type="text" id="pSlot" class="search" placeholder="e.g. title, rules, cost" spellcheck="false"></label>
               <label class="field"><span>Card numbering</span>

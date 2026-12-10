@@ -8886,6 +8886,275 @@ try {
     JSON.stringify(valueUi));
   await pagesFresh();
 
+  /* ---- 0.28.0 bug guards ------------------------------------------------ */
+  /* Renaming a field's slot in Properties lost every other card's words for
+     it: the other cards still held them under the old name, so the next
+     visit read the renamed slot as empty and wrote the emptiness back. The
+     name is typed through "rules" (another field) on its way to "rules2",
+     which must not take that field's words either; a condition naming the
+     slot follows it; and an undo of the rename finds the words again. */
+  await pagesFresh();
+  const renameCards = await page.evaluate(async () => {
+    try {
+      const { editor } = window.TCGForge;
+      const cards = await import('/js/core/cards.js');
+      const t = await import('/js/core/templates.js');
+      const lore = editor.insert('text');
+      lore.set({ tcgSlot: 'flavour', tcgName: 'Smoke flavour' });
+      const plate = editor.insert('rect');
+      plate.set({ tcgShowIf: '!flavour', tcgName: 'Smoke no flavour' });
+      t.setFieldText('flavour', 'First flavour');
+      t.setFieldText('rules', 'First rules');
+      await cards.addCard();
+      t.setFieldText('flavour', 'Second flavour');
+      t.setFieldText('rules', 'Second rules');
+      await cards.switchCard(0);
+      editor.select([lore]);
+      return { ok: true };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  await page.waitForTimeout(200);
+  await page.fill('#pSlot', '').catch(() => {});
+  await page.type('#pSlot', 'rules2', { delay: 15 }).catch(() => {});
+  await page.$eval('#pSlot', (n) => n.blur()).catch(() => {});
+  const renameRead = () => page.evaluate(async () => {
+    try {
+      const { editor, state } = window.TCGForge;
+      const cards = await import('/js/core/cards.js');
+      const lore = editor.objects().find((o) => o.tcgName === 'Smoke flavour');
+      const plate = editor.objects().find((o) => o.tcgName === 'Smoke no flavour');
+      await cards.switchCard(1);
+      const shown = { lore: lore.text, rules: editor.findBySlot('rules')[0]?.text, condition: plate.tcgShowIf };
+      await cards.switchCard(0);
+      const record = state.project.cards[1].values;
+      return { slot: lore.tcgSlot, shown, record: { rules: record.rules, rules2: record.rules2 } };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  renameCards.renamed = await renameRead();
+  // Rename once more, then undo it: the layer gets its old name back and
+  // every card its words under it.
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    editor.select([editor.objects().find((o) => o.tcgName === 'Smoke flavour')]);
+  });
+  await page.waitForTimeout(150);
+  await page.fill('#pSlot', 'lore').catch(() => {});
+  await page.$eval('#pSlot', (n) => n.blur()).catch(() => {});
+  await page.waitForTimeout(450);
+  renameCards.undone = await page.evaluate(async () => {
+    const { history } = window.TCGForge;
+    await history.undo();
+    await history.settled();
+    return true;
+  }).catch((err) => err.message);
+  renameCards.afterUndo = await renameRead();
+  check('renaming a field\'s slot carries every card\'s words to the new name, and an undo brings the old one back',
+    renameCards.ok === true && renameCards.renamed.slot === 'rules2' &&
+      renameCards.renamed.shown.lore === 'Second flavour' && renameCards.renamed.shown.rules === 'Second rules' &&
+      renameCards.renamed.shown.condition === '!rules2' &&
+      renameCards.renamed.record.rules === 'Second rules' && renameCards.renamed.record.rules2 === 'Second flavour' &&
+      renameCards.afterUndo.slot === 'rules2' && renameCards.afterUndo.shown.lore === 'Second flavour' &&
+      renameCards.afterUndo.shown.condition === '!rules2',
+    JSON.stringify(renameCards));
+
+  /* A slot whose name starts with "!" was offered as four conditions, all
+     of which named a slot "foil" that does not exist ("!foil" reads back as
+     "foil is empty"). Such a slot is not offered at all. */
+  await pagesFresh();
+  const bangSlot = await page.evaluate(async () => {
+    try {
+      const { editor } = window.TCGForge;
+      const foil = editor.insert('text');
+      foil.set({ tcgSlot: '!foil', tcgName: 'Smoke bang' });
+      const mark = editor.insert('rect');
+      mark.set({ tcgName: 'Smoke bang mark' });
+      editor.select([mark]);
+      await new Promise((r) => setTimeout(r, 150));
+      const values = Array.from(document.querySelectorAll('#pShowIf option')).map((o) => o.value);
+      return { values, offersRules: values.includes('rules') };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('a slot named with a leading "!" is not offered as a condition that would mean another slot',
+    bangSlot.offersRules === true && !bangSlot.values.some((v) => v.includes('foil')),
+    JSON.stringify(bangSlot));
+
+  /* ---- 0.28.0: text that does not fit ----------------------------------- */
+  /* The same words fit when auto-fit may shrink them as far as it likes, and
+     do not at a smallest size of 20 px: the layer stops at 20, its words run
+     past the box, and overflowing() names it — through a save and reopen. */
+  await pagesFresh();
+  const fitFloorCore = await page.evaluate(async () => {
+    try {
+      const { editor } = window.TCGForge;
+      const p = await import('/js/core/project.js');
+      const t = await import('/js/core/templates.js');
+      const rules = editor.findBySlot('rules')[0];
+      const long = Array.from({ length: 24 }, () => 'Deal three damage to any target, then draw a card.').join(' ');
+      const read = () => ({
+        size: rules.fontSize,
+        over: editor.overflowing().map((o) => o.tcgName).join('|'),
+      });
+      t.setFieldText('rules', long);
+      const free = read();
+      rules.set('tcgFitMin', 20);
+      editor.autoFitText(rules);
+      const floored = read();
+      const saved = await p.serializeProject({ embed: false });
+      t.setFieldText('rules', 'Short.');
+      const short = read();
+      t.setFieldText('rules', long);
+      await p.applyProject(saved);
+      const back = editor.findBySlot('rules')[0];
+      return {
+        free, floored, short,
+        reopened: { min: back.tcgFitMin, size: back.fontSize, over: editor.overflowing().map((o) => o.tcgName).join('|') },
+      };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('auto-fit stops at the smallest size a layer allows, and words that still do not fit are named',
+    fitFloorCore.free?.over === '' && fitFloorCore.free.size < 20 && fitFloorCore.free.size > 6 &&
+      fitFloorCore.floored.size === 20 && fitFloorCore.floored.over === 'Rules text' &&
+      fitFloorCore.short.size === 26 && fitFloorCore.short.over === '' &&
+      fitFloorCore.reopened.min === 20 && fitFloorCore.reopened.size === 20 &&
+      fitFloorCore.reopened.over === 'Rules text',
+    JSON.stringify(fitFloorCore));
+
+  /* The outline is on screen and never in an export: a pixel on the words'
+     left edge is red on the canvas while they overflow, not when they fit,
+     and not in the exported image. */
+  const fitOutline = await page.evaluate(async () => {
+    try {
+      const { editor } = window.TCGForge;
+      const t = await import('/js/core/templates.js');
+      const rules = editor.findBySlot('rules')[0];
+      editor.canvas.discardActiveObject();
+      const sample = () => {
+        editor.canvas.renderAll();
+        const bb = rules.getBoundingRect();
+        const el = editor.canvas.lowerCanvasEl;
+        const scale = el.width / el.clientWidth;
+        const vt = editor.canvas.viewportTransform;
+        const x = Math.round((bb.left * vt[0] + vt[4]) * scale);
+        const y = Math.round(((bb.top + bb.height * 0.75) * vt[3] + vt[5]) * scale);
+        const d = el.getContext('2d').getImageData(x, y, 1, 1).data;
+        return { px: [d[0], d[1], d[2]].join(','), at: [Math.round(bb.left), Math.round(bb.top + bb.height * 0.75)] };
+      };
+      const red = (px) => { const [r, g, b] = px.split(',').map(Number); return r > 180 && g < 120 && b < 140; };
+      const over = sample();
+      const img = new Image();
+      img.src = editor.toDataURL({ multiplier: 1, format: 'png' });
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      c.getContext('2d').drawImage(img, 0, 0);
+      const e = c.getContext('2d').getImageData(over.at[0], over.at[1], 1, 1).data;
+      const exported = [e[0], e[1], e[2]].join(',');
+      t.setFieldText('rules', 'Short.');
+      const fits = sample();
+      return { over: over.px, fits: fits.px, exported, overRed: red(over.px), fitsRed: red(fits.px), exportRed: red(exported) };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('words that do not fit are outlined on the canvas, never in the export',
+    fitOutline.overRed === true && fitOutline.fitsRed === false && fitOutline.exportRed === false,
+    JSON.stringify(fitOutline));
+
+  /* Properties' Smallest size box and Card Fields' notice, driven for real. */
+  await pagesFresh();
+  await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    t.setFieldText('rules', Array.from({ length: 24 }, () => 'Deal three damage to any target, then draw a card.').join(' '));
+    editor.select([editor.findBySlot('rules')[0]]);
+  });
+  await page.waitForTimeout(200);
+  const fitUi = { enabledWithFit: await page.$eval('#pFitMin', (n) => !n.disabled).catch(() => null) };
+  fitUi.noticeBefore = await page.$eval('#cardOverflow', (n) => n.hidden).catch(() => null);
+  await page.fill('#pFitMin', '20').catch(() => {});
+  await page.waitForTimeout(200);
+  Object.assign(fitUi, await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const rules = editor.findBySlot('rules')[0];
+    editor.canvas.discardActiveObject();
+    editor.canvas.requestRenderAll();
+    return { min: rules.tcgFitMin, size: rules.fontSize };
+  }));
+  await page.waitForTimeout(150);
+  fitUi.notice = await page.$eval('#cardOverflow', (n) => (n.hidden ? null : n.textContent)).catch(() => null);
+  await page.click('#cardOverflowSelect', { timeout: 3000 }).catch(() => {});
+  fitUi.selected = await page.evaluate(() => window.TCGForge.editor.canvas.getActiveObject()?.tcgName || null);
+  fitUi.boxShows = await page.$eval('#pFitMin', (n) => n.value).catch(() => null);
+  await page.$eval('#pAutoFit', (n) => { n.checked = false; n.dispatchEvent(new Event('change')); }).catch(() => {});
+  fitUi.disabledWithoutFit = await page.$eval('#pFitMin', (n) => n.disabled).catch(() => null);
+  fitUi.noticeAfter = await page.evaluate(() => document.getElementById('cardOverflow')?.hidden ?? null);
+  check('Properties sets the smallest size, and Card Fields names the words that do not fit and selects them',
+    fitUi.enabledWithFit === true && fitUi.noticeBefore === true && fitUi.min === 20 && fitUi.size === 20 &&
+      fitUi.notice?.includes('Rules text') && fitUi.selected === 'Rules text' && fitUi.boxShows === '20' &&
+      fitUi.disabledWithoutFit === true && fitUi.noticeAfter === true,
+    JSON.stringify(fitUi));
+
+  /* Export → Every card names the cards whose words ran out of their box, by
+     their place in the strip; the run itself lists them by row. */
+  await pagesFresh();
+  await page.evaluate(async () => {
+    const { api, editor, state } = window.TCGForge;
+    const cards = await import('/js/core/cards.js');
+    const t = await import('/js/core/templates.js');
+    editor.findBySlot('rules')[0].set('tcgFitMin', 18);
+    const long = Array.from({ length: 24 }, () => 'Deal three damage to any target, then draw a card.').join(' ');
+    t.setFieldText('rules', 'Fits.');
+    await cards.addCard();
+    t.setFieldText('rules', long);
+    await cards.addCard();
+    t.setFieldText('rules', 'Fits too.');
+    await cards.addCard();
+    t.setFieldText('rules', long);
+    await cards.switchCard(0);
+    state.setDirty(false);
+    window.__realExport = api.exportImage;
+    window.__realWrite = api.writeJSON;
+    api.exportImage = async ({ filename }) => ({ path: `exports/smoke-fit/${filename}` });
+    api.writeJSON = async (path) => ({ path });
+    document.getElementById('toasts').innerHTML = '';
+  });
+  await page.click('#canvasScroll', { position: { x: 5, y: 5 } }).catch(() => {});
+  await page.keyboard.press('Control+e');
+  await page.waitForSelector('#exportEveryCard', { timeout: 5000 }).catch(() => {});
+  await page.$eval('#exportEveryCard', (n) => { n.checked = true; n.dispatchEvent(new Event('change')); }).catch(() => {});
+  for (const button of await page.$$('#modalFoot .btn')) {
+    if ((await button.textContent()) === 'Export') { await button.click({ timeout: 3000 }).catch(() => {}); break; }
+  }
+  const fitExport = await page.evaluate(async () => {
+    const batch = await import('/js/core/batch.js');
+    const cards = await import('/js/core/cards.js');
+    const { api } = window.TCGForge;
+    for (let i = 0; i < 100 && !batch.isRendering(); i += 1) await new Promise((r) => setTimeout(r, 20));
+    while (batch.isRendering()) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 200));
+    const toast = Array.from(document.querySelectorAll('#toasts .toast')).map((n) => n.textContent).join(' / ');
+    const run = await cards.exportCards({ multiplier: 1 });
+    api.exportImage = window.__realExport;
+    api.writeJSON = window.__realWrite;
+    return { toast, overflow: run.overflow };
+  });
+  await page.evaluate(async () => {
+    if (!document.getElementById('modalRoot').hidden) (await import('/js/ui/dialogs.js')).closeModal();
+  });
+  check('exporting every card names the cards whose words do not fit',
+    fitExport.toast.includes('text too long to fit on cards #2, #4') &&
+      JSON.stringify(fitExport.overflow.map((o) => [o.index, o.layers])) === '[[1,["Rules text"]],[3,["Rules text"]]]',
+    JSON.stringify(fitExport));
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

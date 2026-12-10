@@ -324,7 +324,8 @@ class Editor {
     const key = this.keyLayer();
     const own = this.guidesShown() ? this.cardGuides() : noGuides();
     const draft = this.guideDraft;
-    if (!this.guides.length && !overlays.length && !key && !own.x.length && !own.y.length && !draft) return;
+    const crowded = this.overflowing();
+    if (!this.guides.length && !overlays.length && !key && !own.x.length && !own.y.length && !draft && !crowded.length) return;
 
     const ctx = this.canvas.getContext();
     const rs = this.canvas.getRetinaScaling ? this.canvas.getRetinaScaling() : 1;
@@ -406,6 +407,16 @@ class Editor {
       ctx.lineWidth = 2.5 / this.zoom;
       ctx.setLineDash([]);
       ctx.strokeRect(bb.left - pad, bb.top - pad, bb.width + pad * 2, bb.height + pad * 2);
+    }
+
+    // Words that run out of their box at the smallest size they may take are
+    // outlined where they run, never in an export.
+    for (const obj of crowded) {
+      const bb = obj.getBoundingRect();
+      ctx.strokeStyle = '#ef4d5a';
+      ctx.lineWidth = 2 / this.zoom;
+      ctx.setLineDash([5 / this.zoom, 4 / this.zoom]);
+      ctx.strokeRect(bb.left, bb.top, bb.width, bb.height);
     }
     ctx.restore();
   }
@@ -1037,7 +1048,10 @@ class Editor {
   /**
    * Shrink text until it fits its box. It never grows past the size the layer
    * was designed at (`tcgFitSize`), so long rules text stays readable and
-   * short text keeps the template's intended look.
+   * short text keeps the template's intended look; and it never shrinks past
+   * the smallest size the designer allows (`tcgFitMin`, 6 px unless set).
+   * Words that still do not fit at that size run past the box, and
+   * overflowing() says so rather than printing them unreadably small.
    */
   autoFitText(obj) {
     if (!obj || !obj.tcgAutoFit) return;
@@ -1045,13 +1059,14 @@ class Editor {
     const target = obj.tcgFitHeight || textHeightOf(obj);
     const maxSize = obj.tcgFitSize || obj.fontSize;
     if (!obj.tcgFitSize) obj.set('tcgFitSize', maxSize);
+    const floor = fitFloor(obj);
 
-    let size = Math.min(obj.fontSize, maxSize);
+    let size = Math.max(floor, Math.min(obj.fontSize, maxSize));
     obj.set('fontSize', size);
     obj.initDimensions?.();
 
     let guard = 0;
-    while (textHeightOf(obj) > target && size > 6 && guard < 300) {
+    while (textHeightOf(obj) > target && size > floor && guard < 300) {
       size -= 1;
       obj.set('fontSize', size);
       obj.initDimensions?.();
@@ -1069,6 +1084,17 @@ class Editor {
       guard += 1;
     }
     this.canvas.requestRenderAll();
+  }
+
+  /**
+   * The shown text layers whose words do not fit their box even at the
+   * smallest size they may shrink to: what a card would print with its rules
+   * running out of the box. Read from the canvas as it stands, so a batch
+   * row, a card switch or a keystroke is answered without keeping anything.
+   */
+  overflowing() {
+    if (!this.canvas) return [];
+    return this.objects().filter((obj) => obj.visible !== false && textOverflows(obj));
   }
 
   /** Turn `{name}` tokens in a text layer into icons. True if it changed. */
@@ -1469,6 +1495,26 @@ function slotFilled(objects) {
 }
 
 const isTextObject = (o) => o.type === 'textbox' || o.type === 'i-text' || o.type === 'text';
+
+/** Auto-fit stops here when a layer names no smallest size of its own. */
+const DEFAULT_FIT_MIN = 6;
+
+/** The smallest size auto-fit may shrink a layer to; never above its own size. */
+function fitFloor(obj) {
+  const max = obj?.tcgFitSize || obj?.fontSize || DEFAULT_FIT_MIN;
+  const min = Number(obj?.tcgFitMin);
+  return Math.min(max, Number.isFinite(min) && min >= 1 ? min : DEFAULT_FIT_MIN);
+}
+
+/**
+ * Whether a fitted layer's words are taller than its box. Auto-fit only
+ * leaves them so at its floor, so this is "would not fit at the smallest
+ * size". A layer without a fit height has no box to overflow.
+ */
+function textOverflows(obj) {
+  if (!obj?.tcgAutoFit || !isTextObject(obj) || !(obj.tcgFitHeight > 0)) return false;
+  return textHeightOf(obj) > obj.tcgFitHeight + 0.5;
+}
 
 /** A layer's numbering pattern, or '' when it has none (or it is a slot). */
 function numberingOf(obj) {

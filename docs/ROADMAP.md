@@ -96,6 +96,10 @@ it.
   a field says a given value (or anything but it), so rarity symbols and
   frames per card type follow the spreadsheet. See
   [`TEMPLATES.md`](TEMPLATES.md#conditional-layers).
+- **Text that does not fit** (0.28.0) — a smallest size for auto-fit, and
+  the words that still do not fit outlined on the card, named in Card
+  Fields and listed by card when every card is exported. See
+  [`TEMPLATES.md`](TEMPLATES.md#text-that-does-not-fit).
 
 ## Next
 

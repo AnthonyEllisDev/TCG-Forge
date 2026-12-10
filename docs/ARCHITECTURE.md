@@ -162,6 +162,7 @@ Fabric serialises its own properties. TCG Forge adds a small set, listed in
 | `tcgAsset` | workspace-relative source path for an image |
 | `tcgArtBox` | the art window an image was fitted into |
 | `tcgAutoFit`, `tcgFitHeight`, `tcgFitSize` | auto-shrinking text |
+| `tcgFitMin` | the smallest size auto-fit may shrink a layer to (6 px when absent); words that do not fit at it are reported, not shrunk further |
 | `tcgUppercase` | force uppercase on field updates |
 | `tcgClip` | clip this layer to the card rectangle |
 | `tcgCardClip` | marks the clipPath `tcgClip` installed, so it can be removed again |
@@ -383,6 +384,17 @@ every change —
 so the `setFieldText` a row goes through has already settled the ornaments by
 the time the card is rendered, and the snapshot restore puts them back after.
 
+Text that does not fit is read the same way (0.28.0). `autoFitText()` stops
+at `fitFloor(obj)` — `tcgFitMin`, or 6 px — and `textOverflows(obj)` (both
+private to `editor.js`) is true
+when a fitted layer's words are still taller than `tcgFitHeight`, which
+auto-fit only leaves at its floor. `editor.overflowing()` lists the shown
+layers for which that holds, from the canvas as it stands, so nothing is
+stored: `runBatch()` asks it after each row's `prepare` and returns the rows
+in `overflow` (`{index, name, layers}`, also passed to `onProgress`), the
+canvas outlines them in the `after:render` hook (skipped while exporting),
+and Card Fields names them for the card on screen.
+
 Card numbering works the same way from the other side. `editor.applyNumbering()`
 rewrites every text layer carrying a `tcgNumbering` pattern from
 `editor.cardNumber()`, and runs from `touch()`, at the end of `loadJSON()` and
@@ -416,7 +428,19 @@ switch to finish (`cards.settled()`). *Every* slot, so a value one card lacks is
 than left over from the previous card; an art slot with no art of its own goes
 back to the layer the art replaced, which placed art carries as
 `tcgPlaceholder`. The canvas is the truth for the card on screen: its record in
-the list is only brought up to date on a switch or a save. History starts
+the list is only brought up to date on a switch or a save.
+
+Because every other card holds its words under a slot's name, renaming a
+slot (Properties' *Field slot* box) goes through `cards.beginSlotRename(obj)`
+and `renameSlot(rename, name)`: each keystroke rewrites the other cards'
+values and framing — and the layers whose `tcgShowIf` names the slot — from
+the records as they stood when the rename began, copying the old name's
+words to the new one. Working from the start rather than the previous step
+is what stops a name typed through another field's (`rules` on the way to
+`rules2`) taking that field's words; copying rather than moving is what lets
+an undo of the rename find them. A name another layer carries is joined,
+not written over. The rename ends when the box loses focus, and
+`renameSlot()` refuses (so a new one begins) once another card is on screen. History starts
 afresh on each switch, since a snapshot from one card restored onto another
 would carry its words across.
 

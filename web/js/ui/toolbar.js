@@ -359,10 +359,22 @@ async function exportEveryCard(options) {
   const where = result.rendered[0]?.path?.split('/').slice(0, -1).join('/');
   const failed = result.failed.length ? ` · ${result.failed.length} failed: ${result.failed[0].error}` : '';
   toast(
-    `Exported ${result.rendered.length} of ${result.total} cards${where ? ` to ${where}` : ''}${failed}`,
-    result.failed.length ? 'warn' : 'ok',
-    5200
+    `Exported ${result.rendered.length} of ${result.total} cards${where ? ` to ${where}` : ''}${failed}` +
+      describeOverflow(result.overflow),
+    result.failed.length || result.overflow.length ? 'warn' : 'ok',
+    result.overflow.length ? 9000 : 5200
   );
+}
+
+/**
+ * The cards whose words ran out of their box, by their number in the strip,
+ * which is where they are found and fixed.
+ */
+function describeOverflow(overflow = []) {
+  if (!overflow.length) return '';
+  const shown = overflow.slice(0, 6).map(({ index }) => `#${index + 1}`).join(', ');
+  const more = overflow.length > 6 ? ` and ${overflow.length - 6} more` : '';
+  return ` · text too long to fit on ${overflow.length === 1 ? 'card' : 'cards'} ${shown}${more}`;
 }
 
 /* -------------------------------------------------------------- insert -- */

@@ -51,7 +51,9 @@ dropdowns, or set a column to *ignore*. Columns whose names start with `_`
 slot.
 
 - **Text slots** take the cell value verbatim. Line breaks inside a quoted cell
-  are preserved, and auto-fit shrinks text that would overflow its box. An
+  are preserved, and auto-fit shrinks text that would overflow its box —
+  down to the layer's smallest size; a row whose words still do not fit is
+  drawn, marked in the log and counted in the summary. An
   icon's name in braces — `Deal 2 {element-fire} damage` — becomes the icon;
   see [`ICONS.md`](ICONS.md).
 - **Art and icon slots** resolve the cell to an image: an asset name from the

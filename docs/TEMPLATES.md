@@ -20,6 +20,12 @@ slot** (text) — or set it while authoring a template. Common names, used by th
 starter templates: `title`, `cost`, `type`, `rules`, `flavor`, `stats`, `icon`,
 `art`, `footer`.
 
+Renaming a slot in a project with several cards carries every card's words
+(and its art framing) to the new name, and a layer whose condition names the
+slot follows it. Typing a name another field already has joins that field:
+the layer then shows that field's words. The old name's words stay in each
+card's record, so an undo of the rename finds them where they were.
+
 ## Conditional layers
 
 A layer can follow a field. Select it and choose **Properties → Layer → Show this
@@ -44,7 +50,9 @@ spacing do not matter, `<b>`/`<i>` tags are ignored, and an icon matches
 its `{name}` — so `Rare`, a spreadsheet's `rare ` and the UPPERCASE
 toggle's `RARE` are all `rare`. The whole field must match: `rare` does not
 match `rare-ish`, and an empty value matches an empty field. Pictures can
-only be filled or empty; the value choices are offered for text fields.
+only be filled or empty; the value choices are offered for text fields. A
+slot whose own name starts with `!` cannot be used in a condition (`!foil`
+already means "foil is empty"), so it is not offered.
 
 It is stored as `tcgShowIf` on the layer: the slot's name, or the name with a
 leading `!` for the reverse, followed by `=value` for a value rule
@@ -167,6 +175,33 @@ and read back exactly as typed, and they work on every card of a set and in
 every batch row. The card strip shows and searches a card's words without
 them. A literal `<b>` cannot be shown on a card; the angle brackets on their
 own (`a < b`) are fine. A build from before 0.25.0 shows the tags as text.
+
+## Text that does not fit
+
+**Auto-fit text to box** (Properties → Typography) shrinks a layer's words
+until they fit its box, never past the size it was designed at. Beside it,
+**Smallest size** says how far it may shrink them: rules text set to 26 px
+with a smallest size of 14 shrinks for a long card and stops at 14. Left
+empty, the floor is 6 px, which is how auto-fit has always behaved.
+
+Words that still do not fit at the smallest size run past the bottom of
+their box rather than becoming unreadable, and TCG Forge says so wherever
+you would look:
+
+- on the canvas, the words are outlined in red (never in an export or a
+  print);
+- in **Card Fields**, a notice names the layer, with **Select** to pick it;
+- **Export → Every card** ends with the cards whose text did not fit, by
+  their number in the strip (`text too long to fit on cards #4, #12`);
+- a batch run marks those rows in its log and counts them in its summary.
+
+The cards are still drawn, so a run never stops for a long card — but
+nothing reaches a print shop without a warning. Shorten the words, or lower
+the smallest size. A layer without auto-fit is never reported: its box grows
+with its words.
+
+It is stored as `tcgFitMin` on the layer, in pixels. A build from before
+0.28.0 ignores it and shrinks to 6 px as before.
 
 ## Template file
 

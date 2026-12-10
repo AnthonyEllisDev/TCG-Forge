@@ -13,7 +13,17 @@ import { assets } from '../core/assets.js';
 import { labelOf } from '../core/objects.js';
 import { cleanArc, textHeightOf } from '../core/arc.js';
 import { collectFields } from '../core/templates.js';
-import { activeIndex, canOverride, cardList, isOverridden, isSwitching, placeArt, setOverride } from '../core/cards.js';
+import {
+  activeIndex,
+  beginSlotRename,
+  canOverride,
+  cardList,
+  isOverridden,
+  isSwitching,
+  placeArt,
+  renameSlot,
+  setOverride,
+} from '../core/cards.js';
 import { toast } from './dialogs.js';
 import { expandTyped } from './iconPalette.js';
 import {
@@ -36,6 +46,8 @@ import {
 let syncing = false;
 let lockRatio = false;
 let replaceInput = null;
+// The slot rename being typed into the Field slot box (cards.beginSlotRename).
+let slotRename = null;
 
 const el = (id) => document.getElementById(id);
 
@@ -450,6 +462,7 @@ function bindText() {
     apply((o) => {
       if (!isText(o)) return;
       o.set('tcgAutoFit', n.checked);
+      el('pFitMin').disabled = !n.checked;
       if (n.checked) {
         o.set('tcgFitHeight', o.tcgFitHeight || textHeightOf(o));
         o.set('tcgFitSize', o.tcgFitSize || o.fontSize);
@@ -459,10 +472,34 @@ function bindText() {
     'change'
   );
 
+  // Committed on every keystroke like the other boxes here: a click on the
+  // canvas changes the selection before the box would report a change.
+  bindInput('pFitMin', (n) =>
+    apply((o) => {
+      if (!isText(o)) return;
+      const size = Math.round(Number(n.value));
+      o.set('tcgFitMin', n.value.trim() && size >= 1 ? Math.min(size, 400) : undefined);
+      editor.autoFitText(o);
+    })
+  );
+
   bindInput('pSlot', (n) => {
+    // Renaming one layer's slot carries every card's words to the new name
+    // (several layers at once would each need their own; those are renamed
+    // as they always were).
+    const objs = selection();
+    if (!syncing && objs.length === 1) {
+      if (slotRename?.obj !== objs[0] || !renameSlot(slotRename, n.value)) {
+        slotRename = beginSlotRename(objs[0]);
+        renameSlot(slotRename, n.value);
+      }
+    }
     apply((o) => o.set('tcgSlot', n.value.trim() || undefined), { render: false });
     syncNumberingLocks(selection()[0]);
   });
+  // The next time the box is typed in is a new rename, worked out from the
+  // cards as they are then.
+  on(el('pSlot'), 'blur', () => { slotRename = null; });
 
   bindInput('pNumbering', (n) => {
     apply((o) => {
@@ -846,6 +883,8 @@ export function sync() {
         b.classList.toggle('on', b.dataset.textalign === (obj.textAlign || 'left'))
       );
       setChecked('pAutoFit', !!obj.tcgAutoFit);
+      setVal('pFitMin', obj.tcgFitMin || '');
+      el('pFitMin').disabled = !obj.tcgAutoFit;
       syncArc(obj);
       setVal('pSlot', obj.tcgSlot || '');
       setVal('pNumbering', obj.tcgNumbering || '');
@@ -937,7 +976,9 @@ function syncShowIf(obj) {
   const rule = parseShowIf(obj.tcgShowIf);
   // A value rule is chosen in the list without its value, which has a box.
   const current = rule ? formatShowIf({ ...rule, value: rule.value === undefined ? undefined : '' }) : '';
-  const fields = collectFields().filter((f) => f.id !== obj.tcgSlot);
+  // A rule cannot name a slot that starts with "!": "!foil" reads back as
+  // "foil is empty", so every entry offered for it would mean another slot.
+  const fields = collectFields().filter((f) => f.id !== obj.tcgSlot && !f.id.startsWith('!'));
   const slots = fields.map((f) => f.id);
   const values = [''];
   for (const field of fields) {

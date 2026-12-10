@@ -16,7 +16,7 @@ import { state } from './state.js';
 import { clearFieldImage, isImageSlot, setFieldImage, setFieldText } from './templates.js';
 import { renderCard, serializeProject } from './project.js';
 import { DECK_FILE, buildDeck, readQuantity } from './printSheet.js';
-import { toLayoutJSON } from './objects.js';
+import { labelOf, toLayoutJSON } from './objects.js';
 import { cleanGuides } from './guides.js';
 import { settled } from './cards.js';
 import { plainText } from './markup.js';
@@ -363,8 +363,9 @@ export async function renderRow(row, mapping, {
 }
 
 /**
- * Render every row. Returns `{ rendered, failed }`; the canvas is always
- * restored to the layout it started from, even if a row throws.
+ * Render every row. Returns `{ rendered, failed, overflow }` — `overflow`
+ * lists the rows whose text did not fit, by index, name and layer; the canvas
+ * is always restored to the layout it started from, even if a row throws.
  */
 export async function runBatch({
   rows = [],
@@ -410,6 +411,9 @@ export async function runBatch({
   const extension = format === 'jpeg' ? 'jpg' : 'png';
   const rendered = [];
   const failed = [];
+  // Rows whose words ran out of their box at the smallest size allowed: the
+  // card is still drawn, but nobody should print it without looking.
+  const overflow = [];
   // A card wanted four times is rendered once and counted four times; the
   // count travels to the print sheet in a deck list rather than as four
   // identical files with four different numbers in their names.
@@ -435,6 +439,8 @@ export async function runBatch({
         await restoreSnapshot(layout);
         await applyRow(row, mapping);
         if (prepare) await prepare(row, index);
+        const crowded = editor.overflowing().map(labelOf);
+        if (crowded.length) overflow.push({ index, name, layers: crowded });
         await nextFrame();
 
         const dataURL = await renderCard({ multiplier, format, transparent, bleedMm, squareCorners });
@@ -463,7 +469,7 @@ export async function runBatch({
           await api.writeJSON(`projects/${folder}${name}.json`, project, { backup: true });
         }
 
-        onProgress({ index, total: rows.length, name, status: 'done' });
+        onProgress({ index, total: rows.length, name, status: 'done', overflow: crowded });
       } catch (err) {
         failed.push({ index, name, error: err.message });
         onProgress({ index, total: rows.length, name, status: 'failed', error: err.message });
@@ -499,7 +505,7 @@ export async function runBatch({
     }
   }
 
-  return { rendered, failed, total: rows.length, deck, deckPath, folder: folderName };
+  return { rendered, failed, overflow, total: rows.length, deck, deckPath, folder: folderName };
 }
 
 /** List CSV/JSON data files sitting in workspace/batch. */

@@ -33,6 +33,7 @@ import {
   resetOwnChanges,
   settled,
 } from '../core/cards.js';
+import { labelOf } from '../core/objects.js';
 import { toast } from './dialogs.js';
 import { expandTyped } from './iconPalette.js';
 
@@ -44,6 +45,10 @@ export function initFieldsPanel() {
   bus.on(EVT.OBJECTS, () => render(false));
   bus.on(EVT.PROJECT, () => render(false));
   bus.on(EVT.CARDS, syncOwn);
+  on($('#cardOverflowSelect'), 'click', () => {
+    const crowded = editor.overflowing();
+    if (crowded.length) editor.select(crowded[0]);
+  });
   on($('#cardOwnReset'), 'click', () => {
     const reset = resetOwnChanges();
     if (reset) toast(`Back to the layout: ${describeOwnChanges(reset)}. Ctrl+Z brings them back.`, 'ok');
@@ -66,6 +71,21 @@ function syncOwn() {
   $('#cardOwnText').textContent = words ? `This card's own: ${words}` : '';
 }
 
+/*
+ * Words that do not fit their box even at the smallest size they may shrink
+ * to are named here for the card on screen; the canvas outlines them, and an
+ * export of every card lists the others.
+ */
+function syncOverflow() {
+  const box = $('#cardOverflow');
+  if (!box) return;
+  const crowded = editor.overflowing().map(labelOf);
+  box.hidden = !crowded.length;
+  $('#cardOverflowText').textContent = crowded.length
+    ? `Too long to fit at the smallest size: ${crowded.join(', ')}`
+    : '';
+}
+
 function currentFields() {
   const fromTemplate = state.project.fields || [];
   const fromCanvas = collectFields();
@@ -82,6 +102,7 @@ function render(force) {
   if (!host) return;
 
   syncOwn();
+  syncOverflow();
   const fields = currentFields();
   const sig = fields.map((f) => `${f.id}:${f.type}`).join('|');
   if (!force && sig === signature) {

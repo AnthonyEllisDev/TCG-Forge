@@ -47,6 +47,7 @@ export const CUSTOM_PROPS = [
   'tcgArtBox',
   'tcgFitHeight',
   'tcgFitSize',
+  'tcgFitMin',
   'tcgShowIf',
   'tcgNumbering',
   'tcgIconColors',

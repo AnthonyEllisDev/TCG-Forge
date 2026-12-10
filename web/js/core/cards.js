@@ -26,7 +26,7 @@
 import { api } from './api.js';
 import { bus, EVT } from '../util/bus.js';
 import { state } from './state.js';
-import { editor } from './editor.js';
+import { editor, formatShowIf, parseShowIf } from './editor.js';
 import { history } from './history.js';
 import { applyRow, isRendering, runBatch, toCSV } from './batch.js';
 import { collapseIcons, expandIcons } from './icons.js';
@@ -239,6 +239,87 @@ export function syncActive() {
 }
 
 /* --------------------------------------------------------------- framing -- */
+
+/* ---------------------------------------------------------- slot names -- */
+
+/**
+ * Start renaming the slot a layer carries. Every other card keeps its words
+ * for that layer under the slot's name, so the rename has to carry them, and
+ * a layer whose condition names the slot has to follow it. Without that, the
+ * next visit to another card read the renamed slot as empty and wrote the
+ * emptiness back over its words.
+ *
+ * The name is typed a key at a time, and "rules2" passes through "rules",
+ * which may be another field. So every step is worked out from the records as
+ * they stood when the rename began, never from the step before, and the old
+ * name's words are copied rather than moved: an undo that puts the old name
+ * back finds them where they were.
+ */
+export function beginSlotRename(obj) {
+  const cards = cardList();
+  const from = obj?.tcgSlot || '';
+  // A slot another layer still carries keeps its conditions; they are that
+  // layer's as much as this one's.
+  const shared = !!from && editor.findBySlot(from).some((o) => o !== obj);
+  return {
+    obj,
+    from,
+    cards,
+    active: state.project.activeCard,
+    records: cards.map((card) => ({
+      values: { ...card.values },
+      framing: card.framing ? { ...card.framing } : undefined,
+    })),
+    unresolved: { ...unresolved },
+    conditions: !from || shared
+      ? []
+      : editor.objects()
+        .filter((o) => o !== obj && parseShowIf(o.tcgShowIf)?.slot === from)
+        .map((o) => ({ obj: o, rule: o.tcgShowIf })),
+  };
+}
+
+/**
+ * Carry a rename begun with beginSlotRename() to the name `to`. False when
+ * the rename no longer describes the project — another card is on screen,
+ * the list was replaced, the layer left the canvas — and a new one has to
+ * begin from what is there now.
+ */
+export function renameSlot(rename, to) {
+  if (!rename || switching || isRendering()) return false;
+  if (rename.cards !== state.project.cards || rename.active !== state.project.activeCard) return false;
+  if (!rename.obj?.canvas) return false;
+  const { from } = rename;
+  if (!from) return true;
+  const name = String(to ?? '').trim();
+  // A name another layer already carries is that field: this layer joins it
+  // and shows its words, which are not overwritten.
+  const joins = !!name && editor.findBySlot(name).some((o) => o !== rename.obj);
+  const carry = !!name && name !== from && !joins;
+  const moved = (kept) => {
+    if (!kept) return kept;
+    const next = { ...kept };
+    if (carry && from in kept) next[name] = kept[from];
+    return next;
+  };
+  rename.cards.forEach((card, index) => {
+    // The card on screen is the canvas; its record is read from it.
+    if (index === rename.active) return;
+    const kept = rename.records[index];
+    card.values = moved(kept.values);
+    const framing = moved(kept.framing);
+    if (framing && Object.keys(framing).length) card.framing = framing;
+    else delete card.framing;
+  });
+  unresolved = moved(rename.unresolved);
+  // A name a condition would read back as something else ("a=b", "!a") is
+  // not written into one; the condition keeps the old name.
+  const readable = !!name && name !== from && !name.includes('=') && !name.startsWith('!');
+  for (const { obj, rule } of rename.conditions) {
+    obj.set('tcgShowIf', readable ? formatShowIf({ ...parseShowIf(rule), slot: name }) : rule);
+  }
+  return true;
+}
 
 /** How the card on screen frames its artwork, by slot; null when all is plain. */
 function captureFraming() {
