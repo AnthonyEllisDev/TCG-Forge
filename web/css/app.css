@@ -767,6 +767,33 @@
 #statusbar .spacer { flex: 1 1 auto; }
 #statusbar .stat { font-family: var(--font-mono); white-space: nowrap; }
 #statusMsg { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#statusbar .status-recovery {
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--warn);
+  border-radius: var(--r-sm);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font: inherit;
+  cursor: pointer;
+}
+#statusbar .status-recovery[hidden] { display: none; }
+#statusbar .status-recovery:hover { color: var(--text); }
+#statusbar .status-recovery:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* unsaved work kept by an earlier session (ui/recoveryPanel.js) */
+.recovery-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+}
+.recovery-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.recovery-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* --------------------------------------------------------------------------
    modal

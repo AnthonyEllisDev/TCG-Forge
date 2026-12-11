@@ -2,6 +2,7 @@
 workspace/projects/*
 workspace/exports/*
 workspace/.trash/
+workspace/.recovery/
 !workspace/projects/.gitkeep
 !workspace/exports/.gitkeep
 /Claude outputs

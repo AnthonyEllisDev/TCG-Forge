@@ -39,16 +39,19 @@ from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
 APP_NAME = "TCG Forge"
-APP_VERSION = "0.28.0"
+APP_VERSION = "0.29.0"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(ROOT, "web")
+
+# Copies of unsaved work, one per open tab (web/js/core/recovery.js).
+RECOVERY_DIR = ".recovery"
 
 # Folders that make up a workspace. Created on first run.
 ASSET_CATEGORIES = ["frames", "backgrounds", "icons", "art", "textures", "fonts"]
 WORKSPACE_DIRS = (
     [os.path.join("assets", c) for c in ASSET_CATEGORIES]
-    + ["templates", "projects", "exports", "batch"]
+    + ["templates", "projects", "exports", "batch", RECOVERY_DIR]
 )
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".avif", ".bmp"}
@@ -537,6 +540,19 @@ class ForgeHandler(SimpleHTTPRequestHandler):
             dest = unique_path(trash, os.path.basename(full))
             shutil.move(full, dest)
             return self._send_json({"ok": True, "trashed": rel_path(dest)})
+
+        if route == "forget":
+            # The one thing the server deletes outright: a copy of unsaved
+            # work the editor kept, once it was saved, restored or refused.
+            # Anything else is the user's and goes to the trash instead.
+            full = safe_join(body.get("path") or "")
+            kept = os.path.join(os.path.abspath(WORKSPACE), RECOVERY_DIR)
+            if os.path.dirname(full) != kept or not full.endswith(".json"):
+                raise ValueError("only a kept copy in .recovery can be forgotten")
+            if not os.path.isfile(full):
+                raise FileNotFoundError(body.get("path"))
+            os.remove(full)
+            return self._send_json({"ok": True, "forgotten": rel_path(full)})
 
         if route == "shutdown":
             threading.Timer(0.4, self.server.shutdown).start()  # type: ignore

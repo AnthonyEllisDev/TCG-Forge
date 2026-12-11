@@ -9155,6 +9155,220 @@ try {
     JSON.stringify(fitExport));
   await pagesFresh();
 
+  /* ---- unsaved work kept in workspace/.recovery (0.29.0) --------------- */
+  // Each tab keeps a copy of its unsaved work, removes it once saved, and a
+  // later session offers a copy left behind back. Polled from Node: the copy
+  // is written by a timer, after the work has been still for a moment.
+  const recoveryFiles = async (target = page) => target.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const entries = await api.listFolder('.recovery').catch(() => []);
+    const out = {};
+    for (const entry of entries) {
+      out[entry.path] = await api.readJSON(entry.path).catch((err) => ({ error: err.message }));
+    }
+    return out;
+  });
+  const recoveryWait = async (test, target = page, ms = 9000) => {
+    let files = {};
+    for (let waited = 0; waited <= ms; waited += 300) {
+      files = await recoveryFiles(target);
+      if (test(files)) return files;
+      await page.waitForTimeout(300);
+    }
+    return files;
+  };
+  const recoveryTitle = (copy) => {
+    const project = copy?.project;
+    return project?.cards?.[project.activeCard]?.values?.title;
+  };
+  const recoveryOpen = async () => {
+    const other = await browser.newPage({ viewport: { width: 1600, height: 950 } });
+    await other.goto(BASE, { waitUntil: 'networkidle' });
+    await other.waitForFunction(() => !!window.TCGForge?.state?.project?.templateId, null, { timeout: 15000 }).catch(() => {});
+    await other.waitForFunction(() => !document.getElementById('recoveryNotice')?.hidden, null, { timeout: 5000 }).catch(() => {});
+    return other;
+  };
+
+  await pagesFresh();
+  await recoveryWait((files) => !Object.keys(files).length, page, 4000);
+  const recoveryBefore = Object.keys(await recoveryFiles());
+  await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    t.setFieldText('title', 'Kept Words');
+  });
+  const recoveryKept = await recoveryWait((files) => Object.values(files).some((c) => recoveryTitle(c) === 'Kept Words'));
+  const recoveryOwn = Object.keys(recoveryKept).find((p) => recoveryTitle(recoveryKept[p]) === 'Kept Words');
+  const recoveryDot = await page.getAttribute('#dirtyDot', 'title');
+  await page.evaluate(async () => {
+    const p = await import('/js/core/project.js');
+    await p.saveProject({ path: 'projects/smoke-recovery.json' });
+  });
+  const recoverySaved = await recoveryWait((files) => !(recoveryOwn in files), page, 4000);
+  check('unsaved work is kept as a copy in .recovery while the project is dirty, and removed once saved',
+    recoveryBefore.length === 0 && !!recoveryOwn && /^\.recovery\/[a-z0-9-]+\.json$/.test(recoveryOwn) &&
+      recoveryKept[recoveryOwn]?.format === 'tcgforge.recovery' &&
+      recoveryKept[recoveryOwn]?.project?.format === 'tcgforge.project' &&
+      recoveryKept[recoveryOwn]?.path === null &&
+      /\.recovery/.test(recoveryDot || '') &&
+      !(recoveryOwn in recoverySaved),
+    JSON.stringify({ recoveryBefore, recoveryOwn, title: recoveryTitle(recoveryKept[recoveryOwn]),
+      from: recoveryKept[recoveryOwn]?.path, dot: recoveryDot, after: Object.keys(recoverySaved) }));
+
+  // A run draws spreadsheet rows on the canvas and renames the project after
+  // each; a copy taken then would be a row, not the user's card.
+  await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    const cards = await import('/js/core/cards.js');
+    t.setFieldText('title', 'First Of Two');
+    await cards.addCard();
+    t.setFieldText('title', 'Second Of Two');
+    await cards.switchCard(0);
+  });
+  let recoveryRelease;
+  const recoveryGate = new Promise((resolve) => { recoveryRelease = resolve; });
+  await page.route('**/api/export', async (route) => {
+    await recoveryGate;
+    await route.continue().catch(() => {});
+  });
+  const recoveryDuringRun = await page.evaluate(async () => {
+    try {
+      const cards = await import('/js/core/cards.js');
+      const batch = await import('/js/core/batch.js');
+      const recovery = await import('/js/core/recovery.js');
+      window.__smokeRecoveryRun = cards.exportCards({ multiplier: 1 }).catch((err) => ({ error: err.message }));
+      for (let i = 0; i < 200 && !batch.isRendering(); i += 1) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 300));
+      const rendering = batch.isRendering();
+      const kept = await recovery.keepCopy();
+      return { rendering, kept };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  recoveryRelease();
+  const recoveryRun = await page.evaluate(async () => {
+    const run = await window.__smokeRecoveryRun;
+    return { folder: run?.folder, error: run?.error };
+  });
+  await page.unroute('**/api/export');
+  check('no copy of unsaved work is taken while a run holds the canvas',
+    recoveryDuringRun.rendering === true && recoveryDuringRun.kept === null,
+    JSON.stringify({ recoveryDuringRun, recoveryRun }));
+  if (recoveryRun.folder) {
+    await page.evaluate(async (folder) => window.TCGForge.api.trash(`exports/${folder}`).catch(() => {}), recoveryRun.folder);
+  }
+
+  // The tab "dies" with unsaved work on a saved project; the next one offers
+  // it back, restores it unsaved under the file it came from, and removes
+  // the copy it restored.
+  await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    t.setFieldText('title', 'Never Saved Words');
+  });
+  const recoveryLeft = await recoveryWait((files) => Object.values(files).some((c) => recoveryTitle(c) === 'Never Saved Words'));
+  const recoveryLeftPath = Object.keys(recoveryLeft).find((p) => recoveryTitle(recoveryLeft[p]) === 'Never Saved Words');
+  const recoveryPage = await recoveryOpen();
+  const recoveryOffered = await recoveryPage.evaluate(() => ({
+    notice: document.getElementById('recoveryNotice')?.hidden === false
+      ? document.getElementById('recoveryNotice').textContent : null,
+    dirty: window.TCGForge.state.dirty,
+  }));
+  await recoveryPage.click('#recoveryNotice', { timeout: 3000 }).catch(() => {});
+  await recoveryPage.waitForSelector('#recoveryList', { timeout: 3000 }).catch(() => {});
+  const recoveryListed = await recoveryPage.evaluate(() => document.getElementById('recoveryList')?.textContent || '');
+  await recoveryPage.click('#recoveryRestore_0', { timeout: 3000 }).catch(() => {});
+  await recoveryPage.waitForFunction(() => document.getElementById('modalRoot').hidden, null, { timeout: 5000 }).catch(() => {});
+  const recoveryRestored = await recoveryPage.evaluate(async () => {
+    const { editor, state } = window.TCGForge;
+    const cards = await import('/js/core/cards.js');
+    return {
+      title: editor.findBySlot('title')[0]?.text,
+      count: cards.cardList().length,
+      dirty: state.dirty,
+      path: state.project.path,
+      notice: document.getElementById('recoveryNotice').hidden,
+    };
+  });
+  const recoveryAfter = await recoveryWait((files) => !(recoveryLeftPath in files), recoveryPage, 4000);
+  check('a copy left behind is offered by the next session and restored unsaved under its own file',
+    !!recoveryLeftPath && recoveryLeft[recoveryLeftPath]?.path === 'projects/smoke-recovery.json' &&
+      /kept/.test(recoveryOffered.notice || '') && recoveryOffered.dirty === false &&
+      recoveryListed.includes('2 cards') && recoveryListed.includes('projects/smoke-recovery.json') &&
+      recoveryRestored.title === 'Never Saved Words' && recoveryRestored.count === 2 &&
+      recoveryRestored.dirty === true && recoveryRestored.path === 'projects/smoke-recovery.json' &&
+      recoveryRestored.notice === true && !(recoveryLeftPath in recoveryAfter),
+    JSON.stringify({ recoveryLeftPath, recoveryOffered, recoveryListed, recoveryRestored,
+      after: Object.keys(recoveryAfter) }));
+  // The restoring tab now keeps its own copy; marking it clean removes it.
+  await recoveryPage.evaluate(() => window.TCGForge.state.setDirty(false));
+  await recoveryWait((files) => !Object.keys(files).length, recoveryPage, 4000);
+  await recoveryPage.close();
+
+  // Discarding a copy takes two presses and then deletes it outright.
+  await page.evaluate(() => window.TCGForge.state.setDirty(false));
+  await recoveryWait((files) => !Object.keys(files).length, page, 4000);
+  await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const p = await import('/js/core/project.js');
+    const project = await p.serializeProject();
+    project.name = 'Smoke Discard';
+    await api.writeJSON('.recovery/smoke-discard.json', {
+      format: 'tcgforge.recovery', version: 1, savedAt: new Date().toISOString(), path: null, project,
+    });
+  });
+  const discardPage = await recoveryOpen();
+  await discardPage.click('#recoveryNotice', { timeout: 3000 }).catch(() => {});
+  await discardPage.click('#recoveryDiscard_0', { timeout: 3000 }).catch(() => {});
+  await discardPage.waitForTimeout(400);
+  const recoveryOnce = await recoveryFiles(discardPage);
+  const recoveryOnceLabel = await discardPage.textContent('#recoveryDiscard_0').catch(() => null);
+  await discardPage.click('#recoveryDiscard_0', { timeout: 3000 }).catch(() => {});
+  await discardPage.waitForTimeout(600);
+  const recoveryTwice = await recoveryFiles(discardPage);
+  const recoveryDiscardUi = await discardPage.evaluate(() => ({
+    list: document.getElementById('recoveryList')?.textContent || '',
+    notice: document.getElementById('recoveryNotice').hidden,
+    title: window.TCGForge.editor.findBySlot('title')[0]?.text,
+  }));
+  await discardPage.close();
+  check('discarding a kept copy asks twice, then deletes it and leaves the card alone',
+    '.recovery/smoke-discard.json' in recoveryOnce && recoveryOnceLabel === 'Discard for good' &&
+      !('.recovery/smoke-discard.json' in recoveryTwice) && recoveryDiscardUi.list.includes('Nothing left') &&
+      recoveryDiscardUi.notice === true && recoveryDiscardUi.title !== 'Smoke Discard',
+    JSON.stringify({ once: Object.keys(recoveryOnce), recoveryOnceLabel, twice: Object.keys(recoveryTwice), recoveryDiscardUi }));
+
+  // Forgetting deletes outright, so it reaches nothing outside .recovery.
+  const recoveryForget = await page.evaluate(async () => {
+    const post = async (path) => {
+      const res = await fetch('/api/forget', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }),
+      });
+      return res.status;
+    };
+    const { api } = window.TCGForge;
+    await api.writeText('.recovery/notes.txt', 'not a copy');
+    await api.writeText('.recovery/deeper/x.json', '{}');
+    const out = {
+      project: await post('projects/smoke-recovery.json'),
+      climbed: await post('.recovery/../projects/smoke-recovery.json'),
+      text: await post('.recovery/notes.txt'),
+      deeper: await post('.recovery/deeper/x.json'),
+      folder: await post('.recovery'),
+      missing: await post('.recovery/smoke-none.json'),
+    };
+    out.projectKept = !!(await api.readJSON('projects/smoke-recovery.json').catch(() => null));
+    await api.trash('.recovery/notes.txt').catch(() => {});
+    await api.trash('.recovery/deeper').catch(() => {});
+    await api.trash('projects/smoke-recovery.json').catch(() => {});
+    return out;
+  });
+  check('the server forgets only kept copies inside .recovery',
+    recoveryForget.project === 400 && recoveryForget.climbed === 400 && recoveryForget.text === 400 &&
+      recoveryForget.deeper === 400 && recoveryForget.folder === 400 && recoveryForget.missing === 404 &&
+      recoveryForget.projectKept === true,
+    JSON.stringify(recoveryForget));
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

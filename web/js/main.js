@@ -32,6 +32,7 @@ import { initMissingPanel } from './ui/missingPanel.js';
 import { initCardStrip } from './ui/cardStrip.js';
 import { initShortcuts } from './ui/shortcuts.js';
 import { initRulers } from './ui/rulers.js';
+import { initRecovery } from './ui/recoveryPanel.js';
 
 async function boot() {
   if (typeof fabric === 'undefined') {
@@ -77,6 +78,9 @@ async function boot() {
 
   if (online) {
     await loadStarterTemplate();
+    // After the starter, so the offer is not answered by a template landing
+    // over the work it just put back.
+    await initRecovery().catch((err) => console.warn('[boot] recovery unavailable', err));
   } else {
     toast('Running without the local server — start run.sh / run.bat for full file access.', 'warn', 5200);
   }

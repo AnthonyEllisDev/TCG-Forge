@@ -149,6 +149,14 @@ extension, which is always kept.
 `{ "path": "templates/old.json" }` — moves the file to
 `workspace/.trash/<YYYYMMDD>/`. Nothing is hard-deleted.
 
+### `POST /api/forget`
+
+`{ "path": ".recovery/<copy>.json" }` — deletes a copy of unsaved work the
+editor kept (see [`RECOVERY.md`](RECOVERY.md)). Only a `.json` file directly
+inside `workspace/.recovery/` can be named; anything else is `400`, a copy
+that is not there `404`. This is the only delete that does not go to the
+trash: a kept copy is removed once its work is saved, restored or refused.
+
 ### `POST /api/shutdown`
 
 Stops the server. Handy for wrapper scripts.

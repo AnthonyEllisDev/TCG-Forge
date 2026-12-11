@@ -101,6 +101,10 @@ it.
   Fields and listed by card when every card is exported. See
   [`TEMPLATES.md`](TEMPLATES.md#text-that-does-not-fit).
 
+- **Unsaved work kept** (0.29.0) — a copy of unsaved work in
+  `workspace/.recovery`, removed when saved and offered back after a crash.
+  See [`RECOVERY.md`](RECOVERY.md).
+
 ## Next
 
 - **Text on any path.** Arcs are covered; a free curve (a wave, an S) would

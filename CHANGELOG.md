@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.29.0 — unsaved work kept
+
+- **Unsaved work survives a crash.** While a project has unsaved changes, a
+  copy of it — the same file a save would write — is kept in
+  `workspace/.recovery`, a couple of seconds after the editing stops (and
+  at least every fifteen seconds while it goes on). Saving, or throwing the
+  work away with New or Open, removes the copy. A browser crash, a closed
+  launcher window or a power cut leaves it behind, and the next start says
+  so in the status bar: **Unsaved work was kept — restore…** lists each
+  copy with its card count, the file it came from and when it was kept.
+  **Restore** opens the work unsaved under its own file, so Save puts it
+  back there; **Discard** asks twice and then deletes the copy. Each open
+  tab keeps its own copy, and the copy is never written over the project
+  file itself. See [`docs/RECOVERY.md`](docs/RECOVERY.md).
+- `POST /api/forget` deletes a kept copy, and only a `.json` file directly
+  inside `workspace/.recovery`; every other delete still goes to the trash.
+
 ## 0.28.0 — text that does not fit
 
 - **A smallest size for auto-fit, and a warning when the words still do not

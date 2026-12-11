@@ -191,7 +191,10 @@ and lets a whole folder be shared as a set. Tick **Embed images in project
 file** if you would rather have one self-contained file per card.
 
 Nothing is ever hard-deleted by the app: removing a workspace file through the
-API moves it to `workspace/.trash/`.
+API moves it to `workspace/.trash/`. The one exception is
+`workspace/.recovery/`, where the editor keeps a copy of unsaved work while
+you edit and deletes it once the work is saved — if the browser crashes, the
+next start offers that copy back. See [`docs/RECOVERY.md`](docs/RECOVERY.md).
 
 ---
 
@@ -231,6 +234,7 @@ template…**. Your slots become that template's form fields.
 | [`docs/PRINT.md`](docs/PRINT.md) | Laying cards out on a printable page |
 | [`docs/TABLETOP.md`](docs/TABLETOP.md) | Deck sheets for Tabletop Simulator and similar tables |
 | [`docs/ICONS.md`](docs/ICONS.md) | Icons in rules text, and building an icon font |
+| [`docs/RECOVERY.md`](docs/RECOVERY.md) | Unsaved work kept through a crash, and getting it back |
 | [`docs/API.md`](docs/API.md) | The local HTTP API exposed by `launch.py` |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | What is planned next, and where help is welcome |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Development setup and code conventions |

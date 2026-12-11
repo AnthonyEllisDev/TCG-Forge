@@ -28,7 +28,9 @@ Safety rules it enforces:
 
 - every path is resolved against the workspace root and rejected if it escapes
 - uploads are capped at 64 MB and must be base64 data URLs
-- deletes are moves into `workspace/.trash/<date>/`
+- deletes are moves into `workspace/.trash/<date>/`, except `POST /api/forget`,
+  which removes only a kept copy of unsaved work directly inside
+  `workspace/.recovery/`
 - the socket binds to `127.0.0.1` unless `--host` says otherwise
 - requests carrying a foreign `Origin`, or a `Host` this server does not answer
   to, are refused — see below
@@ -99,7 +101,8 @@ web/
     │   ├── bleed.js    bleed made by mirroring a rendered card's edges
     │   ├── tabletop.js deck sheets for virtual tabletops
     │   ├── pdf.js      a small one-JPEG-per-page PDF writer
-    │   └── project.js  serialise, save, open, export
+    │   ├── project.js  serialise, save, open, export
+    │   └── recovery.js copies of unsaved work in workspace/.recovery
     └── ui/
         ├── panels.js      collapsing panels, dock splitters
         ├── toolbar.js     top bar, card setup, view toolbar, status bar
@@ -117,6 +120,7 @@ web/
         ├── cardStrip.js   the card list under the canvas
         ├── shortcuts.js   keyboard map
         ├── rulers.js      rulers, guide marks, Card Setup → Guides
+        ├── recoveryPanel.js the status bar's offer of work kept by a closed session
         └── dialogs.js     modal + toasts
 ```
 
@@ -364,6 +368,29 @@ mutated out from under a step. A module can keep its own state in every step
 with `history.keep(name, {read, write})` (0.20.0): `cards.js` keeps
 `unresolved` there, so undoing art placed over a missing picture brings the
 picture's path back with the placeholder.
+
+### Unsaved work kept
+
+`core/recovery.js` (0.29.0) keeps a copy of unsaved work in
+`workspace/.recovery/<tab>.json`, one file per tab so two tabs never write
+over each other. A one-second timer writes once `state.revision` has been
+still for two seconds (or fifteen seconds after the first unrecorded edit),
+and only while `state.dirty` — so the copy is whatever `serializeProject()`
+would save, wrapped as `{format: "tcgforge.recovery", savedAt, path,
+project}`. It is skipped while a batch, export or print run holds the
+canvas, a card switch is drawing or an undo step is loading, since the
+canvas is then not the user's card. The copy goes as soon as the project
+is clean again (`EVT.PROJECT` with `state.dirty` false: a save, New, Open),
+through `POST /api/forget`, the one delete that bypasses the trash and the
+only one confined to that folder.
+
+At start-up, after the starter template, `ui/recoveryPanel.js` lists the
+copies other tabs left and shows a status-bar button rather than a dialog —
+a second tab opened beside a working one sees that tab's copy too, and must
+not be stopped at the door. `restoreCopy()` goes through
+`openProjectData()` with the original `path`, then marks the project dirty
+and forgets the copy it came from. The copy is never written to the project
+file itself.
 
 ### Batch rendering
 
