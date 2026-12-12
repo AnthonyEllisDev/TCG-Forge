@@ -25,6 +25,8 @@ import {
   setOverride,
 } from '../core/cards.js';
 import { toast } from './dialogs.js';
+import { openFinishPreview } from './finishPreview.js';
+import { FINISHES, cleanFinish, finishLabel } from '../core/finish.js';
 import { expandTyped } from './iconPalette.js';
 import {
   applyCrop,
@@ -216,8 +218,14 @@ function syncSeveral(objs) {
 function resize(obj, width, height) {
   if (width !== null) {
     const w = Math.max(1, width);
-    if (obj.type === 'textbox') obj.set('width', w);
-    else obj.set('scaleX', editor.scaleToShow(obj, 'x', w));
+    // A text box stretched by its corner keeps its scale, and the box shows
+    // the scaled size; the width typed is that size, not the unscaled one.
+    if (obj.type === 'textbox') {
+      const sx = obj.scaleX || 1;
+      // Whatever the box shows beyond width × scale is its stroke (as Match).
+      const extra = obj.getScaledWidth() - obj.width * sx;
+      obj.set('width', Math.max(1, w - extra) / sx);
+    } else obj.set('scaleX', editor.scaleToShow(obj, 'x', w));
     if (lockRatio) {
       const ratio = obj.type === 'textbox' ? 1 : obj.scaleX;
       if (obj.type !== 'textbox') obj.set('scaleY', ratio);
@@ -227,7 +235,7 @@ function resize(obj, width, height) {
     const h = Math.max(1, height);
     if (obj.type === 'textbox') {
       // The box shown includes an arc's bend; the fit is for the words.
-      obj.set('tcgFitHeight', Math.max(1, h - (obj._arcSag || 0)));
+      obj.set('tcgFitHeight', Math.max(1, h / (obj.scaleY || 1) - (obj._arcSag || 0)));
       if (obj.tcgAutoFit) editor.autoFitText(obj);
     } else {
       obj.set('scaleY', editor.scaleToShow(obj, 'y', h));
@@ -741,6 +749,12 @@ function bindMeta() {
   // resync wrote the new layer's name over the typing and `change` never came.
   bindInput('pName', (n) => apply((o) => o.set('tcgName', n.value.trim() || undefined), { render: false }));
   bindInput('pVisible', (n) => apply((o) => o.set('visible', n.checked)), 'change');
+  el('pFinish')?.replaceChildren(
+    new Option('None', ''),
+    ...FINISHES.map((finish) => new Option(finishLabel(finish), finish))
+  );
+  bindInput('pFinish', (n) => apply((o) => o.set('tcgFinish', cleanFinish(n.value)), { render: false }), 'change');
+  bindInput('pFinishPreview', () => openFinishPreview(), 'click');
   bindInput('pCardOnly', (n) => {
     if (syncing) return;
     const objs = selection();
@@ -926,6 +940,7 @@ export function sync() {
     syncShowIf(obj);
     syncCardOnly(obj, multi);
     setChecked('pLocked', obj.selectable === false);
+    setVal('pFinish', cleanFinish(obj.tcgFinish) || '');
   } finally {
     syncing = false;
   }

@@ -10,6 +10,7 @@ import { editor } from './editor.js';
 import { history } from './history.js';
 import { forEachImageJSON, standInForMissingArt, toLayoutJSON } from './objects.js';
 import { bleedPixels, mirrorBleed } from './bleed.js';
+import { maskFileName, toMask } from './finish.js';
 import { cardForFile, cleanGuides, noGuides } from './guides.js';
 import { loadCards, resetCards, serializeCards, settled, slotKinds } from './cards.js';
 import { downloadText, downloadURL, slugify } from '../util/dom.js';
@@ -294,6 +295,41 @@ export async function renderCard({
   return canvas.toDataURL('image/png');
 }
 
+/**
+ * The finish masks of the card on the canvas, one per finish its shown
+ * layers carry: `[{finish, dataURL}]`, black where the finish goes, the size
+ * of renderCard() with the same options — bleed mirrored the same way, so a
+ * foil border runs into the bleed like the border it covers.
+ */
+export async function renderFinishMasks({ multiplier = 2, bleedMm = 0, squareCorners = false } = {}) {
+  const bleed = bleedPixels(bleedMm, state.card.dpi || 300, multiplier);
+  const masks = [];
+  for (const finish of editor.finishesShown()) {
+    const drawn = editor.finishLayersURL(finish, { multiplier, squareCorners: squareCorners || !!bleed });
+    const mask = toMask(await decodeImage(drawn));
+    masks.push({ finish, dataURL: (bleed ? mirrorBleed(mask, bleed) : mask).toDataURL('image/png') });
+  }
+  return masks;
+}
+
+/**
+ * Write masks beside the card file they belong to (or download them), named
+ * after it. Resolves to the paths written; nothing for downloads.
+ */
+export async function writeFinishMasks(masks, cardFile, { folder = '', overwrite = false, toWorkspace = true } = {}) {
+  const paths = [];
+  for (const { finish, dataURL } of masks) {
+    const filename = maskFileName(cardFile, finish);
+    if (toWorkspace && api.online) {
+      const res = await api.exportImage({ filename, dataURL, folder, overwrite });
+      paths.push(res.path);
+    } else {
+      downloadURL(dataURL, filename);
+    }
+  }
+  return paths;
+}
+
 /** A JPEG of `source` (an image or canvas) laid on white. */
 function flatJpeg(source, quality) {
   const flat = document.createElement('canvas');
@@ -313,18 +349,25 @@ export async function exportImage({
   bleedMm = 0,
   toWorkspace = true,
   filename,
+  // Also write a mask per print finish the card's layers carry (core/finish.js).
+  finishMasks = false,
 } = {}) {
   // Mid-switch the canvas still shows the card being left.
   await settled();
   const dataURL = await renderCard({ multiplier, format, transparent, bleedMm });
+  const masks = finishMasks ? await renderFinishMasks({ multiplier, bleedMm }) : [];
   const ext = format === 'jpeg' ? 'jpg' : format;
   const name = filename || `${slugify(state.project.name, 'card')}.${ext}`;
 
   if (toWorkspace && api.online) {
     const res = await api.exportImage({ filename: name, dataURL });
-    return { saved: 'workspace', path: res.path, absolute: res.absolute, dataURL };
+    // Named after the file the card actually went to, which may have gained
+    // a number beside an earlier export.
+    const written = await writeFinishMasks(masks, res.path.split('/').pop());
+    return { saved: 'workspace', path: res.path, absolute: res.absolute, dataURL, masks: written };
   }
 
   downloadURL(dataURL, name);
-  return { saved: 'download', path: null, dataURL };
+  await writeFinishMasks(masks, name, { toWorkspace: false });
+  return { saved: 'download', path: null, dataURL, masks: masks.map(({ finish }) => finish) };
 }

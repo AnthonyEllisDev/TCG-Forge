@@ -99,6 +99,7 @@ web/
     │   ├── batch.js    spreadsheet parsing and set rendering
     │   ├── printSheet.js page geometry and sheet composition
     │   ├── bleed.js    bleed made by mirroring a rendered card's edges
+    │   ├── finish.js   foil and spot gloss: a rendered finish turned into a print mask
     │   ├── tabletop.js deck sheets for virtual tabletops
     │   ├── pdf.js      a small one-JPEG-per-page PDF writer
     │   ├── project.js  serialise, save, open, export
@@ -121,6 +122,7 @@ web/
         ├── shortcuts.js   keyboard map
         ├── rulers.js      rulers, guide marks, Card Setup → Guides
         ├── recoveryPanel.js the status bar's offer of work kept by a closed session
+        ├── finishPreview.js Properties → Masks…, the card on screen's finish masks
         └── dialogs.js     modal + toasts
 ```
 
@@ -174,6 +176,7 @@ Fabric serialises its own properties. TCG Forge adds a small set, listed in
 | `tcgNumbering` | a pattern (`"{n:3}/{total}"`): the text layer's text is written from the card's place in its set |
 | `tcgIconColors` | on a text layer: a colour per icon name (`{"gem": "#3fa0ff"}`, `"*"` for every other icon), applied as the text is drawn |
 | `tcgArc` | on a text box: degrees of circle its width spans (positive arches, negative smiles); the curve is made from it, never saved |
+| `tcgFinish` | a print finish, `"foil"` or `"gloss"`: the layer is drawn into that finish's mask when cards are exported |
 | `tcgPlaceholder` | on art placed in a slot: the serialised layer it replaced, so the slot can be emptied again |
 | `tcgBase` | on a layer the card on screen has changed for itself: the layout's own values for what it changed. In undo snapshots only — saved files never carry it |
 | `_baseWidth`, `_baseHeight` | natural image size, used by the crop sliders |
@@ -388,9 +391,28 @@ At start-up, after the starter template, `ui/recoveryPanel.js` lists the
 copies other tabs left and shows a status-bar button rather than a dialog —
 a second tab opened beside a working one sees that tab's copy too, and must
 not be stopped at the door. `restoreCopy()` goes through
-`openProjectData()` with the original `path`, then marks the project dirty
-and forgets the copy it came from. The copy is never written to the project
-file itself.
+`openProjectData()` with the original `path`, marks the project dirty,
+writes this tab's own copy at once (`keepCopy()`) and only then forgets the
+copy it came from — which stays if the new one could not be written, so the
+work is never only in the page (0.30.0). The copy is never written to the
+project file itself.
+
+### Print finish masks
+
+A layer carrying `tcgFinish` (0.30.0) is written into a black-and-white
+mask beside each exported card. `editor.finishLayersURL(finish)` draws the
+card with every shown layer below the first finish layer hidden, the
+finish's own layers at full opacity without shadows, and every shown layer
+above one set to `destination-out`, on a transparent background — so the
+picture is the finish as it is seen, cut by whatever covers it. Objects are
+put back in a `finally`. `core/finish.js` turns that picture into the mask
+(alpha ≥ 128 → black, else white) and names it; `project.renderFinishMasks()`
+pairs the two with `bleed.js`, so a mask has the card's size and bleed.
+`exportImage()` and `runBatch()` write them when asked (`finishMasks`), the
+batch run per row after conditions and card changes are applied — a card
+none of whose finish layers is shown gets none. Masks of a folder of cards
+go to `<folder>-masks`, because the print and tabletop dialogs take every
+picture in a folder.
 
 ### Batch rendering
 

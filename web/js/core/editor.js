@@ -10,6 +10,7 @@ import { state } from './state.js';
 import { collapseIcons, expandIcons } from './icons.js';
 import { arcGeometry, cleanArc, textHeightOf } from './arc.js';
 import { plainText } from './markup.js';
+import { FINISHES, cleanFinish } from './finish.js';
 import { AXES, MAX_GUIDES, cleanGuides, guideAt, noGuides } from './guides.js';
 import {
   CUSTOM_PROPS,
@@ -1429,6 +1430,62 @@ class Editor {
       canvas.clipPath = previousClip;
       this.exporting = false;
       canvas.requestRenderAll();
+    }
+  }
+
+  /** Whether any layer, shown or not, carries a print finish. */
+  hasFinishLayers() {
+    return this.objects().some((obj) => cleanFinish(obj.tcgFinish));
+  }
+
+  /** The print finishes the shown layers carry, in FINISHES order. */
+  finishesShown() {
+    const found = new Set(this.objects()
+      .filter((obj) => obj.visible !== false && cleanFinish(obj.tcgFinish))
+      .map((obj) => obj.tcgFinish));
+    return FINISHES.filter((finish) => found.has(finish));
+  }
+
+  /**
+   * The card drawn with only what shows of the layers carrying `finish`, on
+   * a transparent background: the shape of that finish as it is seen.
+   *
+   * Layers below the first such layer cannot cover it and are left out;
+   * every shown layer above one cuts its own shape out of it (a title over a
+   * foil banner is printed, not foiled). The finish layers are drawn whole —
+   * their own fading and shadows are how they look in ink, not where the
+   * press lays the finish.
+   */
+  finishLayersURL(finish, { multiplier = 2, squareCorners = false } = {}) {
+    const kept = [];
+    let started = false;
+    for (const obj of this.objects()) {
+      kept.push({
+        obj,
+        visible: obj.visible,
+        opacity: obj.opacity,
+        shadow: obj.shadow,
+        composite: obj.globalCompositeOperation,
+      });
+      if (obj.visible === false) continue;
+      if (obj.tcgFinish === finish) {
+        started = true;
+        obj.set({ opacity: 1, shadow: null, globalCompositeOperation: 'source-over' });
+      } else if (!started) {
+        obj.visible = false;
+      } else {
+        obj.globalCompositeOperation = 'destination-out';
+      }
+      obj.dirty = true;
+    }
+    try {
+      return this.toDataURL({ multiplier, format: 'png', transparent: true, squareCorners });
+    } finally {
+      for (const { obj, visible, opacity, shadow, composite } of kept) {
+        obj.set({ visible, opacity, shadow, globalCompositeOperation: composite });
+        obj.dirty = true;
+      }
+      this.canvas.requestRenderAll();
     }
   }
 }

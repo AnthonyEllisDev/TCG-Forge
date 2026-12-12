@@ -53,6 +53,7 @@ export const CUSTOM_PROPS = [
   'tcgIconColors',
   'tcgArc',
   'tcgPlaceholder',
+  'tcgFinish',
   'tcgBase',
   '_baseWidth',
   '_baseHeight',

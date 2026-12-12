@@ -9369,6 +9369,353 @@ try {
     JSON.stringify(recoveryForget));
   await pagesFresh();
 
+  /* ---- 0.30.0: restore keeps a copy, scaled text boxes, print finishes -- */
+  const finishFresh = () => page.evaluate(async () => {
+    const { editor, api } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    await t.applyTemplate(await api.readJSON('templates/classic-spell.json'));
+    editor.canvas.discardActiveObject();
+    window.TCGForge.state.setDirty(false);
+    if (!document.getElementById('modalRoot').hidden) (await import('/js/ui/dialogs.js')).closeModal();
+  });
+  const finishFiles = async (target = page) => target.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const entries = await api.listFolder('.recovery').catch(() => []);
+    const out = {};
+    for (const entry of entries) {
+      const copy = await api.readJSON(entry.path).catch(() => null);
+      out[entry.path] = copy?.project?.name ?? null;
+    }
+    return out;
+  });
+
+  // Restoring removed the copy at once, while the restoring tab's own copy
+  // was still seconds away (its timer waits for the work to sit still): a
+  // crash in between lost the work the restore had just brought back. Read
+  // the folder the moment the dialog closes, before that timer can run.
+  await finishFresh();
+  await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const p = await import('/js/core/project.js');
+    const project = await p.serializeProject();
+    project.name = 'Brought Back';
+    await api.writeJSON('.recovery/smoke-restore-first.json', {
+      format: 'tcgforge.recovery', version: 1, savedAt: new Date().toISOString(), path: null, project,
+    });
+  });
+  const restoreFirstPage = await browser.newPage({ viewport: { width: 1600, height: 950 } });
+  await restoreFirstPage.goto(BASE, { waitUntil: 'networkidle' });
+  await restoreFirstPage.waitForFunction(() => !!window.TCGForge?.state?.project?.templateId, null, { timeout: 15000 }).catch(() => {});
+  await restoreFirstPage.waitForFunction(() => !document.getElementById('recoveryNotice')?.hidden, null, { timeout: 5000 }).catch(() => {});
+  await restoreFirstPage.focus('#recoveryNotice').catch(() => {});
+  await restoreFirstPage.keyboard.press('Enter');
+  await restoreFirstPage.waitForSelector('#recoveryRestore_0', { timeout: 3000 }).catch(() => {});
+  await restoreFirstPage.click('#recoveryRestore_0', { timeout: 3000 }).catch(() => {});
+  await restoreFirstPage.waitForFunction(() => document.getElementById('modalRoot').hidden, null, { timeout: 5000 }).catch(() => {});
+  const restoreFirstFiles = await finishFiles(restoreFirstPage);
+  const restoreFirstFocus = await restoreFirstPage.evaluate(() => ({
+    tag: document.activeElement?.tagName,
+    action: document.activeElement?.dataset?.action || null,
+    notice: document.getElementById('recoveryNotice').hidden,
+    name: window.TCGForge.state.project.name,
+  }));
+  check('a restored copy is only removed once the restoring tab has kept its own',
+    restoreFirstFocus.name === 'Brought Back' &&
+      !('.recovery/smoke-restore-first.json' in restoreFirstFiles) &&
+      Object.values(restoreFirstFiles).includes('Brought Back'),
+    JSON.stringify({ restoreFirstFiles, restoreFirstFocus }));
+  check('restoring the last copy leaves the keyboard on Save, not on the page',
+    restoreFirstFocus.notice === true && restoreFirstFocus.tag === 'BUTTON' && restoreFirstFocus.action === 'save-project',
+    JSON.stringify(restoreFirstFocus));
+  await restoreFirstPage.evaluate(() => window.TCGForge.state.setDirty(false));
+  for (let i = 0; i < 15; i += 1) {
+    if (!Object.keys(await finishFiles(restoreFirstPage)).length) break;
+    await page.waitForTimeout(300);
+  }
+  await restoreFirstPage.close();
+  await page.evaluate(async () => window.TCGForge.api.post('/api/forget', { path: '.recovery/smoke-restore-first.json' }).catch(() => {}));
+
+  // The same through Discard: the dialog's *Not now* handed focus back to the
+  // status-bar button, which the discard had already hidden.
+  await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const p = await import('/js/core/project.js');
+    const project = await p.serializeProject();
+    project.name = 'Thrown Away';
+    await api.writeJSON('.recovery/smoke-discard-focus.json', {
+      format: 'tcgforge.recovery', version: 1, savedAt: new Date().toISOString(), path: null, project,
+    });
+  });
+  const discardFocusPage = await browser.newPage({ viewport: { width: 1600, height: 950 } });
+  await discardFocusPage.goto(BASE, { waitUntil: 'networkidle' });
+  await discardFocusPage.waitForFunction(() => !!window.TCGForge?.state?.project?.templateId, null, { timeout: 15000 }).catch(() => {});
+  await discardFocusPage.waitForFunction(() => !document.getElementById('recoveryNotice')?.hidden, null, { timeout: 5000 }).catch(() => {});
+  await discardFocusPage.focus('#recoveryNotice').catch(() => {});
+  await discardFocusPage.keyboard.press('Enter');
+  await discardFocusPage.waitForSelector('#recoveryDiscard_0', { timeout: 3000 }).catch(() => {});
+  await discardFocusPage.click('#recoveryDiscard_0', { timeout: 3000 }).catch(() => {});
+  await discardFocusPage.click('#recoveryDiscard_0', { timeout: 3000 }).catch(() => {});
+  await discardFocusPage.waitForTimeout(500);
+  const discardFocus = await discardFocusPage.evaluate(async () => {
+    const notNow = [...document.querySelectorAll('#modalFoot button')].find((b) => b.textContent === 'Not now');
+    notNow?.click();
+    await new Promise((r) => setTimeout(r, 100));
+    return {
+      closed: document.getElementById('modalRoot').hidden,
+      notice: document.getElementById('recoveryNotice').hidden,
+      tag: document.activeElement?.tagName,
+      action: document.activeElement?.dataset?.action || null,
+    };
+  });
+  await discardFocusPage.close();
+  await page.evaluate(async () => window.TCGForge.api.post('/api/forget', { path: '.recovery/smoke-discard-focus.json' }).catch(() => {}));
+  check('closing the dialog after discarding the last copy leaves the keyboard on Save',
+    discardFocus.closed === true && discardFocus.notice === true && discardFocus.action === 'save-project',
+    JSON.stringify(discardFocus));
+
+  // A text box stretched by its corner keeps its scale, and Properties shows
+  // the scaled size; typing a width or height set the unscaled one, so the
+  // box came out twice what was typed and the box then disagreed with it.
+  await finishFresh();
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const title = editor.findBySlot('title')[0];
+    title.set({ scaleX: 2, scaleY: 2, tcgAutoFit: true, tcgFitHeight: 50 });
+    title.setCoords();
+    editor.select([title]);
+  });
+  await page.fill('#pW', '400');
+  await page.fill('#pH', '150');
+  const scaledBox = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const title = editor.findBySlot('title')[0];
+    return {
+      shownW: Math.round(title.getScaledWidth()),
+      fitShown: Math.round(title.tcgFitHeight * title.scaleY),
+      pW: document.getElementById('pW').value,
+    };
+  });
+  check('a corner-stretched text box takes the width and height typed in Properties',
+    Math.abs(scaledBox.shownW - 400) <= 1 && Math.abs(scaledBox.fitShown - 150) <= 1 && scaledBox.pW === '400',
+    JSON.stringify(scaledBox));
+  await page.$eval('#pH', (n) => n.blur());
+
+  // Print finishes. Three plain blocks over Classic Spell: a foil block, a
+  // plain block laid over part of it, and a spot-gloss block elsewhere. The
+  // foil block is faded and shadowed on the card; the mask must not care.
+  const finishSetup = () => page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const add = (props) => {
+      editor.insert('rect');
+      const obj = editor.canvas.getActiveObject();
+      obj.set({ strokeWidth: 0, angle: 0, scaleX: 1, scaleY: 1, ...props });
+      obj.setCoords();
+      return obj;
+    };
+    add({ left: 100, top: 100, width: 200, height: 200, fill: '#00ff00', opacity: 0.2,
+      shadow: { color: '#000', blur: 30, offsetX: 60, offsetY: 60 }, tcgFinish: 'foil', tcgName: 'Foil block' });
+    add({ left: 200, top: 200, width: 200, height: 200, fill: '#0000ff', tcgName: 'Plain block' });
+    add({ left: 450, top: 700, width: 150, height: 150, fill: '#ff0000', tcgFinish: 'gloss', tcgName: 'Gloss block' });
+    // Only on cards whose flavour text is filled.
+    add({ left: 500, top: 100, width: 150, height: 100, fill: '#ff00ff', tcgFinish: 'foil',
+      tcgShowIf: 'flavor', tcgName: 'Flavour foil' });
+    editor.canvas.discardActiveObject();
+    editor.touch();
+  });
+  const finishRead = () => page.evaluate(async () => {
+    const p = await import('/js/core/project.js');
+    const load = (url) => new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = url;
+    });
+    const masks = await p.renderFinishMasks({ multiplier: 1 });
+    const out = {};
+    for (const { finish, dataURL } of masks) {
+      const img = await load(dataURL);
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const at = (x, y) => {
+        const d = ctx.getImageData(x, y, 1, 1).data;
+        return d[0] < 40 ? 'B' : d[0] > 215 ? 'W' : '?';
+      };
+      // foil inside, cut by the plain block, plain only, shadow, flavour foil, gloss, a corner
+      out[finish] = { size: `${img.width}x${img.height}`,
+        s: [at(150, 150), at(250, 250), at(350, 350), at(330, 180), at(575, 150), at(525, 775), at(375, 1000)].join('') };
+    }
+    return out;
+  });
+
+  await finishFresh();
+  await finishSetup();
+  await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    t.setFieldText('flavor', '');
+  });
+  const finishPaint = await finishRead();
+  const finishAfter = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const by = (name) => editor.objects().find((o) => o.tcgName === name);
+    return {
+      opacity: by('Foil block').opacity,
+      shadow: !!by('Foil block').shadow,
+      composite: by('Plain block').globalCompositeOperation,
+      frame: editor.objects().find((o) => o.tcgName === 'Frame')?.visible,
+      shown: editor.finishesShown(),
+    };
+  });
+  check('a finish mask is black where the finish shows and cut by what lies over it',
+    finishPaint.foil?.size === '750x1050' && finishPaint.foil?.s === 'BWWWWWW' &&
+      finishPaint.gloss?.s === 'WWWWWBW' &&
+      finishAfter.opacity === 0.2 && finishAfter.shadow === true && finishAfter.composite === 'source-over' &&
+      finishAfter.frame === true && finishAfter.shown.join() === 'foil,gloss',
+    JSON.stringify({ finishPaint, finishAfter }));
+
+  // A layer hidden by its field leaves the mask; filled, it joins it.
+  await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    t.setFieldText('flavor', 'Shown now.');
+  });
+  const finishShown = await finishRead();
+  await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    t.setFieldText('flavor', '');
+    const { editor } = window.TCGForge;
+    editor.objects().filter((o) => o.tcgName === 'Gloss block' || o.tcgName === 'Foil block')
+      .forEach((o) => o.set('tcgFinish', undefined));
+  });
+  const finishNone = await page.evaluate(async () => {
+    const p = await import('/js/core/project.js');
+    return (await p.renderFinishMasks({ multiplier: 1 })).map((m) => m.finish);
+  });
+  check('a finish layer hidden by its field is left out of the mask, and a card with none gets no mask',
+    finishShown.foil?.s === 'BWWWBWW' && finishNone.length === 0,
+    JSON.stringify({ finishShown, finishNone }));
+
+  // Saved with the layout and back.
+  await finishFresh();
+  await finishSetup();
+  const finishSaved = await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const p = await import('/js/core/project.js');
+    await p.saveProject({ path: 'projects/smoke-finish.json' });
+    const t = await import('/js/core/templates.js');
+    await t.applyTemplate(await api.readJSON('templates/classic-spell.json'));
+    await p.openProjectPath('projects/smoke-finish.json');
+    const { editor } = window.TCGForge;
+    const out = editor.objects().filter((o) => o.tcgFinish).map((o) => `${o.tcgName}:${o.tcgFinish}`);
+    await api.trash('projects/smoke-finish.json').catch(() => {});
+    return out;
+  });
+  check('a layer\'s print finish survives a save and reopen',
+    finishSaved.join() === 'Foil block:foil,Gloss block:gloss,Flavour foil:foil', JSON.stringify(finishSaved));
+
+  // Every card: masks beside the folder of cards, not in it (the print and
+  // tabletop dialogs take every picture in a folder), named after each card,
+  // with bleed mirrored like the card's; a card without a shown finish has
+  // no mask of that finish.
+  const finishExport = await page.evaluate(async () => {
+    try {
+      const { api, state } = window.TCGForge;
+      const t = await import('/js/core/templates.js');
+      const cards = await import('/js/core/cards.js');
+      state.project.name = 'Smoke Finish';
+      t.setFieldText('title', 'Plain One');
+      t.setFieldText('flavor', '');
+      await cards.addCard();
+      t.setFieldText('title', 'Flavoured Two');
+      t.setFieldText('flavor', 'Shown on this one.');
+      await cards.switchCard(0);
+      const run = await cards.exportCards({ multiplier: 1, bleedMm: 3, finishMasks: true });
+      const list = async (path) => (await api.listFolder(path).catch(() => [])).map((e) => e.name).sort();
+      const out = {
+        masks: run.masks,
+        cardsFolder: await list('exports/smoke-finish'),
+        masksFolder: await list('exports/smoke-finish-masks'),
+      };
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = () => reject(new Error('no mask at exports/smoke-finish-masks/002-flavoured-two-foil.png'));
+        i.src = `/files/exports/smoke-finish-masks/002-flavoured-two-foil.png?t=${Date.now()}`;
+      });
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const at = (x, y) => (ctx.getImageData(x, y, 1, 1).data[0] < 40 ? 'B' : 'W');
+      // 3 mm at 300 dpi is 35 px: card (575,150) is at (610,185).
+      out.size = `${img.width}x${img.height}`;
+      out.s = [at(185, 185), at(610, 185), at(5, 5)].join('');
+      return out;
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('exporting every card writes each card\'s finish masks into a folder beside the cards',
+    JSON.stringify(finishExport.masksFolder) === JSON.stringify([
+      '001-plain-one-foil.png', '001-plain-one-gloss.png',
+      '002-flavoured-two-foil.png', '002-flavoured-two-gloss.png']) &&
+      finishExport.cardsFolder?.every((name) => !/-(foil|gloss)\.png$/.test(name)) &&
+      finishExport.masks?.length === 4 && finishExport.size === '820x1120' && finishExport.s === 'BBW',
+    JSON.stringify(finishExport));
+  await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    await api.trash('exports/smoke-finish').catch(() => {});
+    await api.trash('exports/smoke-finish-masks').catch(() => {});
+  });
+
+  // The panel: choosing a finish marks the layer in Layers, the export
+  // dialog offers masks only while a layer has one, and the preview shows
+  // the masks of the card on screen.
+  await finishFresh();
+  const finishNoOffer = await page.evaluate(async () => {
+    (await import('/js/ui/toolbar.js')).openExportDialog();
+    const hidden = document.getElementById('exportMasks')?.closest('label')?.hidden;
+    (await import('/js/ui/dialogs.js')).closeModal();
+    return hidden;
+  });
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    editor.select([editor.objects().find((o) => o.tcgName === 'Frame')]);
+  });
+  await page.selectOption('#pFinish', 'foil');
+  await page.waitForTimeout(450);
+  const finishUi = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const frame = editor.objects().find((o) => o.tcgName === 'Frame');
+    const badges = [...document.querySelectorAll('#layerList .layer-finish')].map((n) => n.textContent);
+    (await import('/js/ui/toolbar.js')).openExportDialog();
+    const offered = document.getElementById('exportMasks')?.closest('label')?.hidden === false &&
+      document.getElementById('exportMasks').checked;
+    (await import('/js/ui/dialogs.js')).closeModal();
+    return { finish: frame.tcgFinish, badges, offered };
+  });
+  await page.click('#pFinishPreview');
+  await page.waitForSelector('#finishPreviews img', { timeout: 5000 }).catch(() => {});
+  const finishPreview = await page.evaluate(() => ({
+    shown: [...document.querySelectorAll('#finishPreviews img')].map((n) => n.dataset.finish),
+    width: document.querySelector('#finishPreviews img')?.naturalWidth,
+    selected: window.TCGForge.editor.canvas.getActiveObject()?.tcgName,
+  }));
+  await page.screenshot({ path: 'smoke-finish.png' });
+  await page.evaluate(async () => (await import('/js/ui/dialogs.js')).closeModal());
+  await page.evaluate(() => window.TCGForge.history.undo());
+  await page.waitForTimeout(450);
+  const finishUndone = await page.evaluate(() =>
+    window.TCGForge.editor.objects().find((o) => o.tcgName === 'Frame')?.tcgFinish ?? null);
+  check('Properties sets a print finish: marked in Layers, offered on export, previewed, undone',
+    finishNoOffer === true && finishUi.finish === 'foil' && finishUi.badges.join() === 'foil' &&
+      finishUi.offered === true && finishPreview.shown.join() === 'foil' && finishPreview.width === 375 &&
+      finishPreview.selected === 'Frame' && finishUndone === null,
+    JSON.stringify({ finishNoOffer, finishUi, finishPreview, finishUndone }));
+  await finishFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

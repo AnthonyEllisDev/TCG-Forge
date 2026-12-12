@@ -4,6 +4,7 @@ import { $, activatable, el, on } from '../util/dom.js';
 import { bus, EVT } from '../util/bus.js';
 import { editor, parseShowIf } from '../core/editor.js';
 import { kindOf, labelOf } from '../core/objects.js';
+import { cleanFinish, finishLabel } from '../core/finish.js';
 import { deleteSelection, groupSelection } from './toolbar.js';
 
 const KIND_BADGE = {
@@ -47,7 +48,8 @@ export function initLayers() {
 function rowsKey(objects) {
   return objects
     .map((obj) => [kindOf(obj), labelOf(obj), obj.tcgSlot || '', obj.tcgShowIf || '',
-      obj.tcgNumbering || '', obj.visible === false, obj.selectable === false, !!obj.tcgBase].join('\u0001'))
+      obj.tcgNumbering || '', obj.visible === false, obj.selectable === false, !!obj.tcgBase,
+      obj.tcgFinish || ''].join('\u0001'))
     .join('\u0002');
 }
 
@@ -121,6 +123,14 @@ function render({ force = false } = {}) {
         class: 'layer-slot layer-own',
         text: 'this card',
         title: 'Changed on this card only — the rest of the set shows the layout',
+      }));
+    }
+    const finish = cleanFinish(obj.tcgFinish);
+    if (finish) {
+      row.append(el('span', {
+        class: 'layer-slot layer-finish',
+        text: finishLabel(finish).toLowerCase(),
+        title: `${finishLabel(finish)} — exported as a mask beside the card`,
       }));
     }
     const rule = parseShowIf(obj.tcgShowIf);

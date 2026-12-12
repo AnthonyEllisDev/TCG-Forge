@@ -257,6 +257,15 @@ export function openExportDialog() {
   };
   on(everyCard, 'change', syncEvery);
 
+  // Offered only when some layer carries a finish, and then ticked: marking a
+  // layer foil is asking for the mask.
+  const masks = el('input', { type: 'checkbox', id: 'exportMasks', checked: true });
+  const masksRow = el('label', { class: 'check' }, [
+    masks,
+    ' Also write a finish mask per card (foil, spot gloss)',
+  ]);
+  masksRow.hidden = !editor.hasFinishLayers();
+
   const body = el('div', { class: 'stack' }, [
     el('label', { class: 'field' }, [el('span', { text: 'Resolution' }), scale]),
     el('label', { class: 'field' }, [el('span', { text: 'Format' }), format]),
@@ -265,6 +274,7 @@ export function openExportDialog() {
     bleedHint,
     el('label', { class: 'check' }, [toWorkspace, api.online ? ' Also save into workspace/exports' : ' Save to workspace (needs the local server)']),
     everyRow,
+    masksRow,
     el('p', { class: 'hint', text: 'Print tip: 300 dpi at 2.5 × 3.5 in is 750 × 1050 px. Export at 1× if your card is already sized for print.' }),
   ]);
 
@@ -290,6 +300,7 @@ export function openExportDialog() {
                 format: format.value,
                 transparent: transparent.checked,
                 bleedMm,
+                finishMasks: !masksRow.hidden && masks.checked,
               });
               close();
               return;
@@ -300,10 +311,12 @@ export function openExportDialog() {
               transparent: transparent.checked,
               bleedMm,
               toWorkspace: toWorkspace.checked,
+              finishMasks: !masksRow.hidden && masks.checked,
             });
             close();
+            const withMasks = res.masks?.length ? ` with ${describeMasks(res.masks.length)}` : '';
             if (res.saved === 'workspace') {
-              toast(`Exported to ${res.path}`, 'ok', 4200);
+              toast(`Exported to ${res.path}${withMasks}`, 'ok', 4200);
             } else {
               toast('Exported — check your downloads.', 'ok');
             }
@@ -359,11 +372,16 @@ async function exportEveryCard(options) {
   const where = result.rendered[0]?.path?.split('/').slice(0, -1).join('/');
   const failed = result.failed.length ? ` · ${result.failed.length} failed: ${result.failed[0].error}` : '';
   toast(
-    `Exported ${result.rendered.length} of ${result.total} cards${where ? ` to ${where}` : ''}${failed}` +
+    `Exported ${result.rendered.length} of ${result.total} cards${where ? ` to ${where}` : ''}` +
+      (result.masks.length ? `, ${describeMasks(result.masks.length)} beside them` : '') + failed +
       describeOverflow(result.overflow),
     result.failed.length || result.overflow.length ? 'warn' : 'ok',
     result.overflow.length ? 9000 : 5200
   );
+}
+
+function describeMasks(count) {
+  return count === 1 ? '1 finish mask' : `${count} finish masks`;
 }
 
 /**

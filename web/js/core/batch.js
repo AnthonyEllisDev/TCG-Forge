@@ -14,7 +14,8 @@ import { editor } from './editor.js';
 import { history } from './history.js';
 import { state } from './state.js';
 import { clearFieldImage, isImageSlot, setFieldImage, setFieldText } from './templates.js';
-import { renderCard, serializeProject } from './project.js';
+import { renderCard, renderFinishMasks, serializeProject, writeFinishMasks } from './project.js';
+import { maskFolder } from './finish.js';
 import { DECK_FILE, buildDeck, readQuantity } from './printSheet.js';
 import { labelOf, toLayoutJSON } from './objects.js';
 import { cleanGuides } from './guides.js';
@@ -394,6 +395,9 @@ export async function runBatch({
     // drawn — a project's cards use it to lay their own changes over the
     // layout. The run knows nothing of what it does.
     prepare = null,
+    // Also write a mask per print finish each card's shown layers carry —
+    // into a folder of their own beside the cards (core/finish.js).
+    finishMasks = false,
   } = options;
 
   // Same reason as renderRow: never borrow the canvas halfway through a card
@@ -411,6 +415,8 @@ export async function runBatch({
   const extension = format === 'jpeg' ? 'jpg' : 'png';
   const rendered = [];
   const failed = [];
+  // Paths of the finish masks written, across every row.
+  const masks = [];
   // Rows whose words ran out of their box at the smallest size allowed: the
   // card is still drawn, but nobody should print it without looking.
   const overflow = [];
@@ -445,6 +451,11 @@ export async function runBatch({
 
         const dataURL = await renderCard({ multiplier, format, transparent, bleedMm, squareCorners });
         const filename = `${name}.${extension}`;
+        // Drawn while the row is still on the canvas; a card none of whose
+        // finish layers is shown gets no mask at all.
+        const rowMasks = finishMasks && !sink
+          ? await renderFinishMasks({ multiplier, bleedMm, squareCorners })
+          : [];
 
         const qty = qtyColumn ? readQuantity(row[qtyColumn]) : 1;
 
@@ -454,9 +465,11 @@ export async function runBatch({
         } else if (toWorkspace && api.online) {
           const res = await api.exportImage({ filename, dataURL, folder: folderName, overwrite: true });
           rendered.push({ index, name, path: res.path, qty });
+          masks.push(...await writeFinishMasks(rowMasks, filename, { folder: maskFolder(folderName), overwrite: true }));
         } else {
           downloadURL(dataURL, filename);
           rendered.push({ index, name, path: null, qty });
+          await writeFinishMasks(rowMasks, filename, { toWorkspace: false });
         }
         deck.push({ file: filename, qty });
 
@@ -505,7 +518,7 @@ export async function runBatch({
     }
   }
 
-  return { rendered, failed, overflow, total: rows.length, deck, deckPath, folder: folderName };
+  return { rendered, failed, overflow, masks, total: rows.length, deck, deckPath, folder: folderName };
 }
 
 /** List CSV/JSON data files sitting in workspace/batch. */

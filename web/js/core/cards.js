@@ -1007,7 +1007,9 @@ function cardRows() {
  * the folder is overwritten on each export, and a list left from an export
  * whose counts have since changed would print the old deck.
  */
-export async function exportCards({ multiplier = 2, format = 'png', transparent = false, bleedMm = 0, onProgress } = {}) {
+export async function exportCards({
+  multiplier = 2, format = 'png', transparent = false, bleedMm = 0, finishMasks = false, onProgress,
+} = {}) {
   // The rows are read from the card on screen, so art still being placed on
   // it has to land first (runBatch waits too, but only after this read).
   await settled();
@@ -1022,6 +1024,7 @@ export async function exportCards({ multiplier = 2, format = 'png', transparent 
       format,
       transparent,
       bleedMm,
+      finishMasks,
       subfolder,
       pattern: '{n:3}-{_card}',
       toWorkspace: api.online,

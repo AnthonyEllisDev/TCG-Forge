@@ -39,10 +39,25 @@ function when(iso) {
 function showNotice() {
   const notice = $('#recoveryNotice');
   if (!notice) return;
+  const hadFocus = document.activeElement === notice;
   notice.hidden = !copies.length;
+  if (hadFocus) keepKeyboard();
   notice.textContent = copies.length === 1
     ? 'Unsaved work was kept — restore…'
     : `${copies.length} copies of unsaved work were kept — restore…`;
+}
+
+/* Hiding the button that holds the keyboard — or closing the dialog it
+   opened, which hands focus back to it — drops focus to the page, and the
+   next Tab starts again from the top. Restored work is unsaved, so Save is
+   where the keyboard goes next. */
+function keepKeyboard() {
+  const notice = $('#recoveryNotice');
+  // A button in a dialog that has just closed still holds focus until the
+  // browser next lays out the page, so ask whether it can be seen.
+  const active = document.activeElement;
+  const lost = !active || active === document.body || active.checkVisibility?.() === false;
+  if (notice?.hidden && lost) $('[data-action="save-project"]')?.focus();
 }
 
 function describe(copy) {
@@ -69,6 +84,7 @@ export function openRecoveryDialog() {
     status,
   ]);
 
+  let restoring = false;
   const render = () => {
     list.innerHTML = '';
     if (!copies.length) {
@@ -109,15 +125,23 @@ export function openRecoveryDialog() {
         text: 'Restore',
         disabled: !!copy.error,
         onClick: async () => {
+          // A second press while the first is still opening the copy would
+          // open it twice and try to delete it twice.
+          if (restoring) return;
+          restoring = true;
+          list.querySelectorAll('button').forEach((button) => { button.disabled = true; });
           try {
             const { missingArt } = await restoreCopy(copy.path);
             copies = copies.filter((c) => c !== copy);
-            showNotice();
             closeModal();
+            showNotice();
             const missing = missingArt?.length ? ` · ${missingArt.length} picture(s) could not be found` : '';
             toast(`Restored “${copy.name}” — not saved yet${missing}.`, missingArt?.length ? 'warn' : 'ok', 6000);
           } catch (err) {
             status.textContent = `Could not restore it: ${err.message}`;
+            render();
+          } finally {
+            restoring = false;
           }
         },
       });
@@ -140,5 +164,6 @@ export function openRecoveryDialog() {
     body,
     wide: true,
     buttons: [{ label: 'Not now', onClick: (close) => close() }],
+    onClosed: keepKeyboard,
   });
 }

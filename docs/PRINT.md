@@ -121,6 +121,10 @@ the card is mirrored first and encoded once.
 A folder exported this way prints on a home sheet with **Bleed** set to the same
 amount and **Bleed comes from** → *Already in the images*.
 
+A shop that foils or spot-glosses cards also wants a mask per card; layers
+marked *Foil* or *Spot gloss* in Properties are written as one beside each
+exported card, with the same bleed. See [`FINISHES.md`](FINISHES.md).
+
 ### One card per page
 
 Some shops take images; many — print-on-demand services especially — ask for a

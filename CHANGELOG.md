@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.30.0 — foil and spot gloss
+
+- **Masks for foil and spot gloss.** Properties → Layer → **Print finish**
+  marks a layer *Foil* or *Spot gloss*, and exporting writes the
+  black-and-white mask a print shop asks for beside each card:
+  `bolt-foil.png` next to `bolt.png`, or a `core-set-masks` folder beside
+  the `core-set` folder when every card is exported or a batch runs. The
+  mask is the finish as it is seen on that card — cut wherever another
+  layer lies over it, left out where the layer is hidden by its field — at
+  the card's size and with the same mirrored bleed. **Masks…** beside the
+  box previews them, and the Layers panel marks finished layers. See
+  [`docs/FINISHES.md`](docs/FINISHES.md).
+
+### Fixed
+
+- **Restoring kept work deleted the copy before a new one existed.** For a
+  few seconds after **Restore** the work was nowhere but in the page, so a
+  second crash in that moment lost it for good. The tab now writes its own
+  copy first and only then removes the old one, which stays if that fails.
+- **Typing a width or height for a text box stretched by its corner gave
+  twice the size.** Properties showed the stretched size but set the
+  unstretched one; it now sets what it shows.
+- **Restoring or discarding the last kept copy dropped the keyboard focus**
+  to the top of the page. It now lands on **Save**.
+- Pressing **Restore** twice opened the copy twice.
+
 ## 0.29.0 — unsaved work kept
 
 - **Unsaved work survives a crash.** While a project has unsaved changes, a

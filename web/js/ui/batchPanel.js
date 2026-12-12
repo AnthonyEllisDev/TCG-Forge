@@ -8,6 +8,7 @@
 import { el, on, readFileAsText } from '../util/dom.js';
 import { api } from '../core/api.js';
 import { state } from '../core/state.js';
+import { editor } from '../core/editor.js';
 import { collectFields } from '../core/templates.js';
 import {
   fillPattern,
@@ -145,6 +146,11 @@ export function openBatchDialog() {
   scale.value = String(state.settings.lastExportScale || 2);
   const bleed = bleedInput('batchBleed');
   const saveProjects = el('input', { type: 'checkbox' });
+  const masks = el('input', { type: 'checkbox', id: 'batchMasks', checked: true });
+  const masksRow = el('label', { class: 'check' }, [
+    masks, ' Also write a finish mask per card (foil, spot gloss) into a folder beside the cards',
+  ]);
+  masksRow.hidden = !editor.hasFinishLayers();
   const qtyColumn = el('select', { id: 'batchQtyColumn' });
 
   /* --- progress --- */
@@ -177,6 +183,7 @@ export function openBatchDialog() {
         el('label', { class: 'field' }, [el('span', { text: 'Quantity column' }), qtyColumn]),
       ]),
       el('label', { class: 'check' }, [saveProjects, ' Also save an editable project file per card']),
+      masksRow,
       el('p', { class: 'hint', text: 'Pattern tokens: {column} for any column, {n} for the row number, {n:3} to pad it to 3 digits.' }),
       el('p', {
         class: 'hint',
@@ -221,6 +228,7 @@ export function openBatchDialog() {
     saveProjects: saveProjects.checked,
     toWorkspace: api.online,
     qtyColumn: qtyColumn.value,
+    finishMasks: !masksRow.hidden && masks.checked,
   });
 
   const close = openModal({
@@ -510,6 +518,7 @@ async function start(options) {
     setStatus(
       `${result.rendered.length} cards rendered in ${seconds}s → ${where}` +
         (result.deckPath ? ` · deck list of ${copies} copies → ${result.deckPath}` : '') +
+        (result.masks.length ? ` · ${result.masks.length} finish mask${result.masks.length === 1 ? '' : 's'}` : '') +
         (result.failed.length ? ` · ${result.failed.length} failed` : '') +
         (result.overflow.length ? ` · ${result.overflow.length} with text too long to fit (marked in the log)` : '') +
         (cancelRequested ? ' · cancelled' : ''),

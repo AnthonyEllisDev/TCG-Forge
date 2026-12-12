@@ -165,14 +165,19 @@ export async function leftBehind() {
 /**
  * Open a copy left behind as the project on screen, unsaved, under the file
  * it came from (if it had one), so Save puts it back where it belongs. The
- * copy is removed once it is on screen; this tab keeps its own from here on.
+ * copy is removed only once this tab has written its own: until then the
+ * restored work would exist nowhere but in this page.
  */
 export async function restoreCopy(path) {
   const data = await api.readJSON(path);
   if (data?.format !== RECOVERY_FORMAT) throw new Error('Not a kept copy of a project.');
   const result = await openProjectData(data.project, { path: data.path || null });
   state.setDirty(true);
-  await forget(path).catch((err) => console.warn('[recovery] could not remove the copy', err));
+  // A copy that could not be written leaves the old one in place, to be
+  // offered again rather than lost.
+  if (await keepCopy().catch(() => null)) {
+    await forget(path).catch((err) => console.warn('[recovery] could not remove the copy', err));
+  }
   return result;
 }
 

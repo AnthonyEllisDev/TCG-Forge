@@ -104,6 +104,10 @@ it.
 - **Unsaved work kept** (0.29.0) — a copy of unsaved work in
   `workspace/.recovery`, removed when saved and offered back after a crash.
   See [`RECOVERY.md`](RECOVERY.md).
+- **Foil and spot gloss masks** (0.30.0) — a layer marked *Foil* or *Spot
+  gloss* is written, as it is seen on each card, into the black-and-white
+  mask a print shop asks for beside the card. See
+  [`FINISHES.md`](FINISHES.md).
 
 ## Next
 
@@ -127,8 +131,8 @@ it.
 
 ## Later / bigger
 
-- **Foil and holographic overlays.** Blend-mode driven, exported as a separate
-  spot layer for printers that support it.
+- **Holographic overlays on screen.** Finish masks ship (0.30.0); a
+  blend-mode shimmer to preview a foil layer in the editor would not.
 - **Plugin API.** A `plugins/` folder scanned at startup; plugins register tools,
   panels and export formats against the existing event bus.
 - **Optional desktop shell.** A Tauri wrapper so there is a double-clickable

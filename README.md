@@ -109,6 +109,12 @@ to make it, so a card designed at its finished size goes to the printer as it
 is. Safe-zone and bleed guides, and your own guides, are on-screen only and
 never appear in the export.
 
+**Foil and spot gloss.** Mark a frame, a title or a set symbol **Foil** or
+**Spot gloss** in Properties, and exporting writes the black-and-white mask
+a print shop asks for beside each card — the finish as it is seen on that
+card, cut where other layers lie over it, with the same size and bleed as
+the card. See [`docs/FINISHES.md`](docs/FINISHES.md).
+
 **Sheets you can actually cut.** **Print** (`Ctrl/⌘ + P`) lays the current card
 or a whole rendered set onto A4, Letter, Legal, A3 or Tabloid at the cards' true
 physical size, with crop marks or cut lines, margins, gaps and bleed (mirrored
@@ -232,6 +238,7 @@ template…**. Your slots become that template's form fields.
 | [`docs/CARDS.md`](docs/CARDS.md) | Multi-card projects: one layout, a list of cards |
 | [`docs/BATCH.md`](docs/BATCH.md) | Generating a whole set from a spreadsheet |
 | [`docs/PRINT.md`](docs/PRINT.md) | Laying cards out on a printable page |
+| [`docs/FINISHES.md`](docs/FINISHES.md) | Foil and spot gloss: the masks a print shop needs |
 | [`docs/TABLETOP.md`](docs/TABLETOP.md) | Deck sheets for Tabletop Simulator and similar tables |
 | [`docs/ICONS.md`](docs/ICONS.md) | Icons in rules text, and building an icon font |
 | [`docs/RECOVERY.md`](docs/RECOVERY.md) | Unsaved work kept through a crash, and getting it back |

@@ -38,6 +38,8 @@ count, the project file it came from (or *never saved*) and when it was kept.
   replaces is kept once as a `.bak` beside it, as with any save), or
   **Save As** to keep both. If the card on screen has unsaved changes of its
   own, the list says so: restoring replaces them, as opening a project would.
+  The restored work is copied again under this session's name before the
+  old copy is removed, so it is never only on screen.
 - **Discard** deletes the copy for good. It asks for a second press first.
 - **Not now** leaves the copies where they are; the button stays in the
   status bar for this session, and they are offered again next time.
