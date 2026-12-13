@@ -9716,6 +9716,254 @@ try {
     JSON.stringify({ finishNoOffer, finishUi, finishPreview, finishUndone }));
   await finishFresh();
 
+  /* ---- 0.31.0: backs follow the deck list, card notes ------------------- */
+
+  /* A folder's deck.json lists cards in the order the run wrote them, while
+     a folder of per-card backs comes back in file name order; the backs were
+     paired by position, so as soon as the two orders differed every card
+     printed another card's back. And an image the list leaves out made the
+     back count disagree with the designs, so the backs were not repeated
+     with their copies either. Fronts: apollo blue, hermes green (not in the
+     list), zeus red; backs: apollo cyan, hermes yellow, zeus magenta; the list
+     asks for zeus ×2 then apollo. Each page's centre is read from what the
+     dialog writes, with the write itself kept in the page. */
+  const deckBacksPaint = await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const swatch = (colour) => {
+      const c = document.createElement('canvas');
+      c.width = 75; c.height = 105;
+      const x = c.getContext('2d');
+      x.fillStyle = colour; x.fillRect(0, 0, 75, 105);
+      return c.toDataURL('image/png');
+    };
+    const put = (folder, file, colour) =>
+      api.exportImage({ filename: file, dataURL: swatch(colour), folder, overwrite: true });
+    await put('smoke-deck-order', 'apollo.png', '#0000ff');
+    await put('smoke-deck-order', 'hermes.png', '#00ff00');
+    await put('smoke-deck-order', 'zeus.png', '#ff0000');
+    await api.writeJSON('exports/smoke-deck-order/deck.json', {
+      format: 'tcgforge.deck', cards: [{ file: 'zeus.png', qty: 2 }, { file: 'apollo.png', qty: 1 }],
+    });
+    await put('smoke-deck-order-backs', 'apollo.png', '#00ffff');
+    await put('smoke-deck-order-backs', 'hermes.png', '#ffff00');
+    await put('smoke-deck-order-backs', 'zeus.png', '#ff00ff');
+    // The same two names and no list: a folder whose own list is still being
+    // looked up must not borrow the one before.
+    await put('smoke-deck-plain', 'apollo.png', '#0000ff');
+    await put('smoke-deck-plain', 'zeus.png', '#ff0000');
+    const real = api.exportImage.bind(api);
+    window.__smokeDeckPages = [];
+    window.__smokeDeckReal = real;
+    api.exportImage = async (args) => {
+      if (args.folder !== 'print') return real(args);
+      window.__smokeDeckPages.push(args.dataURL);
+      return { path: `exports/print/${args.filename}` };
+    };
+  });
+  await page.click('[data-action="print-sheet"]');
+  await page.waitForFunction(() => document.querySelector('#printFolder option[value="exports/smoke-deck-order"]'),
+    null, { timeout: 5000 }).catch(() => {});
+  await page.selectOption('#printSource', 'folder', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printFolder', 'exports/smoke-deck-order', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printPage', 'card', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printBackMode', 'duplex', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printBackFolder', 'exports/smoke-deck-order-backs', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printBackOrder', 'pairs', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printFormat', 'png', { timeout: 3000 }).catch(() => {});
+  await page.waitForFunction(() => /asks for 3 cards/.test(document.getElementById('printDeckHint')?.textContent || ''),
+    null, { timeout: 5000 }).catch(() => {});
+  for (const button of await page.$$('#modalFoot .btn')) {
+    if ((await button.textContent()) === 'Make sheets') { await button.click(); break; }
+  }
+  await page.waitForFunction(() => /→|failed/.test(document.getElementById('printStatus')?.textContent || ''),
+    null, { timeout: 20000 }).catch(() => {});
+  const deckBacks = await page.evaluate(async () => {
+    const letter = ([r, g, b]) => ({ '100': 'R', '001': 'B', '010': 'G', '101': 'M', '011': 'C', '110': 'Y' })[
+      [r, g, b].map((v) => (v > 128 ? 1 : 0)).join('')] || '?';
+    const colours = [];
+    for (const url of window.__smokeDeckPages || []) {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const x = c.getContext('2d');
+      x.drawImage(img, 0, 0);
+      colours.push(letter(x.getImageData(img.width >> 1, img.height >> 1, 1, 1).data));
+    }
+    return { pages: colours.join(''), status: document.getElementById('printStatus')?.textContent || '' };
+  });
+  check('card pages from a deck list keep each card\'s own back, in the list\'s order and with its copies',
+    deckBacks.pages === 'RMRMBC', JSON.stringify(deckBacks));
+
+  /* Picking another folder looks its list up again; a Preview pressed before
+     that answer came back used the previous folder's list — its counts,
+     printed from the new folder's images. The lookup is slowed, not held: the
+     fixed dialog asks for the list itself and must be able to get it. */
+  await page.route((url) => url.pathname === '/api/read' && url.search.includes('smoke-deck-plain'), async (route) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await route.continue().catch(() => {});
+  });
+  await page.selectOption('#printBackMode', 'off', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printFolder', 'exports/smoke-deck-plain', { timeout: 3000 }).catch(() => {});
+  for (const button of await page.$$('#modalFoot .btn')) {
+    if ((await button.textContent()) === 'Preview') { await button.click(); break; }
+  }
+  await page.waitForFunction(() => /showing page|failed/.test(document.getElementById('printStatus')?.textContent || ''),
+    null, { timeout: 20000 }).catch(() => {});
+  const deckLookup = { status: await page.$eval('#printStatus', (node) => node.textContent).catch(() => '') };
+  await page.waitForTimeout(1700);
+  await page.unroute((url) => url.pathname === '/api/read' && url.search.includes('smoke-deck-plain')).catch(() => {});
+  await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    if (window.__smokeDeckReal) api.exportImage = window.__smokeDeckReal;
+    delete window.__smokeDeckReal;
+    delete window.__smokeDeckPages;
+    (await import('/js/ui/dialogs.js')).closeModal();
+    for (const folder of ['smoke-deck-order', 'smoke-deck-order-backs', 'smoke-deck-plain']) {
+      await api.trash(`exports/${folder}`).catch(() => {});
+    }
+  });
+  check('a folder picked while its deck list is still loading does not print the previous folder\'s counts',
+    /^2 pages · 2 cards · showing page 1/.test(deckLookup.status), JSON.stringify(deckLookup));
+
+  /* Notes live on the card record: set, kept through a switch, written to
+     the project file only where there are some, back on open, copied by
+     Duplicate, and blank (spaces only) is none. */
+  await pagesFresh();
+  const notesCore = await page.evaluate(async () => {
+    try {
+      const cards = await import('/js/core/cards.js');
+      const p = await import('/js/core/project.js');
+      await cards.addCard();
+      await cards.addCard();
+      cards.setCardNotes(1, 'Too strong at 2 — try 3.\nNeeds new art.');
+      cards.setCardNotes(2, '   ');
+      const dirty = window.TCGForge.state.dirty;
+      await cards.switchCard(1);
+      await cards.switchCard(0);
+      const data = await p.serializeProject({ embed: false });
+      const saved = data.cards.map((card) => ('notes' in card ? card.notes : '-'));
+      cards.setCardNotes(1, '');
+      await p.openProjectData(data);
+      const opened = cards.cardList().map(cards.notesOf);
+      await cards.switchCard(1);
+      await cards.addCard({ copy: true });
+      const copied = cards.notesOf(cards.cardList()[2]);
+      return { dirty, saved, opened, copied };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('card notes are kept on the card, saved only where written, opened again and copied by Duplicate',
+    notesCore.dirty === true && notesCore.saved?.join('|') === '-|Too strong at 2 — try 3.\nNeeds new art.|-' &&
+      notesCore.opened?.join('|') === '|Too strong at 2 — try 3.\nNeeds new art.|' &&
+      notesCore.copied === 'Too strong at 2 — try 3.\nNeeds new art.',
+    JSON.stringify(notesCore));
+
+  /* The real box: what is typed goes onto the card on screen as it is
+     typed; when the card changes under a focused box (a switch from
+     elsewhere), the box shows the new card's notes and the next keystroke
+     goes there — never the old card's words onto the new card. */
+  await pagesFresh();
+  await page.evaluate(async () => {
+    const cards = await import('/js/core/cards.js');
+    await cards.addCard();
+    await cards.switchCard(0);
+    cards.setCardNotes(0, 'First card');
+    window.TCGForge.state.setDirty(false);
+  });
+  await page.evaluate(async () => (await import('/js/core/cards.js')).switchCard(1));
+  await page.click('#cardNotes');
+  await page.keyboard.type('Swap the cost');
+  const notesTyped = await page.evaluate(async () => {
+    const cards = await import('/js/core/cards.js');
+    return { notes: cards.cardList().map(cards.notesOf), dirty: window.TCGForge.state.dirty };
+  });
+  await page.evaluate(async () => (await import('/js/core/cards.js')).switchCard(0));
+  const notesSwitched = await page.evaluate(() => ({
+    shown: document.getElementById('cardNotes').value,
+    focused: document.activeElement?.id,
+  }));
+  await page.keyboard.type('!');
+  const notesAfter = await page.evaluate(async () => {
+    const cards = await import('/js/core/cards.js');
+    return cards.cardList().map(cards.notesOf);
+  });
+  await page.evaluate(() => document.activeElement?.blur?.());
+  check('the Notes box writes to the card on screen and follows a switch while it has focus',
+    notesTyped.notes.join('|') === 'First card|Swap the cost' && notesTyped.dirty === true &&
+      notesSwitched.shown === 'First card' && notesSwitched.focused === 'cardNotes' &&
+      notesAfter.join('|') === 'First card!|Swap the cost',
+    JSON.stringify({ notesTyped, notesSwitched, notesAfter }));
+
+  /* The strip and its filter: a marker and a spoken "has notes" on the tile,
+     the notes in its tooltip, has:notes, notes:words, and plain words that
+     find a card by its notes as well as its fields. */
+  const notesStrip = await page.evaluate(async () => {
+    const cards = await import('/js/core/cards.js');
+    const tiles = () => [...document.querySelectorAll('#cardTiles .card-tile')];
+    const marked = tiles().map((n) => (n.querySelector('.tile-notes') ? 'n' : '-')).join('');
+    const spoken = tiles()[1]?.getAttribute('aria-label') || '';
+    const tip = tiles()[1]?.title || '';
+    cards.setCardNotes(0, '');
+    const terms = cards.parseFilter('has:notes notes:"the cost" swap', new Set(['title']));
+    return {
+      marked, spoken, tip, terms,
+      has: cards.matchingCards('has:notes'),
+      inNotes: cards.matchingCards('notes:cost'),
+      plain: cards.matchingCards('swap'),
+      fieldNamedNotes: cards.parseFilter('notes:swap', new Set(['notes'])),
+    };
+  });
+  await page.fill('#cardFilter', 'has:notes');
+  const notesFiltered = await page.$eval('#cardFilterCount', (node) => node.textContent);
+  await page.evaluate(async () => (await import('/js/ui/cardStrip.js')).clearFilter());
+  await page.evaluate(() => document.activeElement?.blur?.());
+  check('the strip marks cards with notes and the filter finds them by has:notes, notes:words and plain words',
+    notesStrip.marked === 'nn' && /, has notes/.test(notesStrip.spoken) && /\nNotes: Swap the cost$/.test(notesStrip.tip) &&
+      JSON.stringify(notesStrip.terms) === JSON.stringify([
+        { has: 'notes' }, { notes: true, text: 'the cost' }, { slot: null, text: 'swap' }]) &&
+      notesStrip.has?.join() === '1' && notesStrip.inNotes?.join() === '1' && notesStrip.plain?.join() === '1' &&
+      JSON.stringify(notesStrip.fieldNamedNotes) === JSON.stringify([{ slot: 'notes', text: 'swap' }]) &&
+      notesFiltered === '1 of 2 match',
+    JSON.stringify({ notesStrip, notesFiltered }));
+
+  /* Save as CSV writes the notes in a `_notes` column and the sheet brings
+     them back by `_id`: a cell changes them, a blank cell clears them, and a
+     sheet without the column leaves them alone. The batch dialog never
+     offers the column as a slot. */
+  const notesSheet = await page.evaluate(async () => {
+    try {
+      const cards = await import('/js/core/cards.js');
+      const batch = await import('/js/core/batch.js');
+      cards.setCardNotes(0, 'Keep, "quoted", and\nsplit');
+      const table = await cards.cardsTable();
+      const parsed = batch.parseTable(table.csv);
+      const [one, two] = parsed.rows;
+      const back = parsed.columns.includes('_notes') ? parsed.rows.map((row) => row._notes) : null;
+      await cards.addRows([{ ...one, _notes: 'Changed in the sheet' }, { ...two, _notes: '' }], {}, batch.resolveAsset);
+      const updated = cards.cardList().map(cards.notesOf);
+      const { _notes: dropped, ...withoutNotes } = one;
+      await cards.addRows([withoutNotes, { title: 'New', _notes: 'From a new row' }], {}, batch.resolveAsset);
+      const kept = cards.cardList().map(cards.notesOf);
+      return { back, updated, kept, last: parsed.columns[parsed.columns.length - 1] };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('Save as CSV carries notes in a _notes column and a sheet brings them back by _id',
+    notesSheet.back?.join('|') === 'Keep, "quoted", and\nsplit|Swap the cost' && notesSheet.last === '_notes' &&
+      notesSheet.updated?.join('|') === 'Changed in the sheet|' &&
+      notesSheet.kept?.join('|') === 'Changed in the sheet||From a new row',
+    JSON.stringify(notesSheet));
+
+  await page.evaluate(async () => (await import('/js/core/cards.js')).switchCard(1));
+  await page.click('#cardNotes');
+  await page.screenshot({ path: 'smoke-notes.png' });
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

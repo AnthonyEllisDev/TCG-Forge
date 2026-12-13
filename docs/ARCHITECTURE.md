@@ -397,6 +397,25 @@ copy it came from — which stays if the new one could not be written, so the
 work is never only in the page (0.30.0). The copy is never written to the
 project file itself.
 
+### Card notes
+
+A card record may carry `notes` (0.31.0): a string that nothing draws.
+`cards.notesOf()` reads it (absent, non-string or only spaces → `''`, cut at
+`MAX_NOTES`), `setCardNotes(index, text)` sets it, dirties the project and
+emits `EVT.CARDS`, like `setCardQty()`. `serializeCards()` writes it only
+when there are some; `loadCards()` takes it back; `addCard({copy})` copies
+it. `cardsTable()` adds a `_notes` column (`NOTES_COLUMN`), and `addRows()`
+reads it back — a row whose table has the column sets or clears the notes, a
+row without it leaves them. `parseFilter()` turns `has:notes` into `{has:
+'notes'}` and `notes:words` into `{notes: true, text}` unless a slot has
+that name; `cardMatches()` takes the notes as a fifth argument, and plain
+words search them as well as the fields. Card Fields' `#cardNotes` box
+writes on every `input` and remembers which card's notes it shows, so a
+switch while it has focus redraws it rather than writing the old card's
+words onto the new card. The strip marks a tile `.tile-notes` and puts the
+start of the notes in its tooltip. No canvas, render, batch row or
+recovery path needed a change: recovery copies are `serializeProject()`.
+
 ### Print finish masks
 
 A layer carrying `tcgFinish` (0.30.0) is written into a black-and-white
@@ -653,7 +672,14 @@ name, so a list can never reach outside the folder it was found in — and
 2000 cards so a mistyped cell cannot lock the tab up. The dialog expands the
 fronts and, where a folder holds one back per design, the backs by the same
 counts, so "one back per card" keeps meaning one per design and not one per
-copy.
+copy. A folder's images come back in file name order and its `deck.json` in
+the order a run wrote them, so the dialog's `sourceDesigns()` also returns
+`picked` — each design's place in the folder — and a back folder with one
+image per front image is reordered by it before the backs are repeated
+(0.31.0; before, the backs were paired by position and a list out of name
+order gave every card another card's back). The list used is the one looked
+up for the folder now picked (`deckFolder`); a run started while that lookup
+is still out reads it again rather than using the previous folder's.
 
 Bleed (0.14.0) is image composition too. `core/bleed.js` has no imports:
 `mirrorBleed()` takes a rendered card and returns a canvas a few pixels larger

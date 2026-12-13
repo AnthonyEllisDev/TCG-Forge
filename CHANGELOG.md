@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.31.0 — card notes
+
+- **Notes on each card.** Card Fields ends with a **Notes** box for words
+  about the card on screen that are never drawn on it: a playtest result, a
+  rules question, a reminder to redo the art. They are saved with the
+  project, copied by **Duplicate**, marked `✎` on the card's tile (with the
+  start of them in its tooltip) and searched by the strip's filter — plain
+  words look in notes as well as fields, `has:notes` shows the cards that
+  have some and `notes:words` looks in the notes only. **Save as CSV** writes
+  them in a `_notes` column and brings them back like any other cell; a
+  sheet without the column leaves them alone. Export, print, tabletop sheets
+  and masks never read them. See [`docs/CARDS.md`](docs/CARDS.md#notes).
+
+### Fixed
+
+- **Per-card backs went to the wrong cards when printing a folder by its
+  deck list.** The fronts came in the list's order and the backs in file
+  name order, paired by position — so a list that was not alphabetical (or
+  ran past `card-9`) printed each card with another card's back, and an
+  image the list left out shifted every back after it. Each back now
+  follows its own card, with its copies.
+- **Print and Tabletop could use the previous folder's deck list** when
+  Preview or Make was pressed before the new folder's list had been read,
+  printing its images with the other folder's counts. The list for the
+  folder now picked is read first.
+
 ## 0.30.0 — foil and spot gloss
 
 - **Masks for foil and spot gloss.** Properties → Layer → **Print finish**

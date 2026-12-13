@@ -496,6 +496,15 @@
 .card-missing[hidden],
 .card-overflow[hidden] { display: none; }
 
+/* Notes about the card, apart from the fields that are drawn on it. */
+.card-notes {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.card-notes .card-notes-aside { text-transform: none; letter-spacing: 0; }
+.card-notes textarea { min-height: 44px; }
+
 .missing-list { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; max-height: 50vh; overflow-y: auto; }
 .missing-row { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-sunken); }
 .missing-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; min-width: 0; }
@@ -740,6 +749,18 @@
   color: var(--on-ok);
   font-size: var(--fs-xs);
   font-weight: 700;
+}
+/* A card with notes; the words themselves are in the tile's tooltip. */
+.card-tile .tile-notes {
+  position: absolute;
+  right: 2px;
+  bottom: 18px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-raised);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
 }
 /* The card on screen stays in a filtered strip so the place is never lost;
    faded, it says it is only there for that reason. */

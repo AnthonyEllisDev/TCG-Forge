@@ -28,9 +28,11 @@ import {
   describeOwnChanges,
   forgetMissingArt,
   isSwitching,
+  notesOf,
   ownChanges,
   placeArt,
   resetOwnChanges,
+  setCardNotes,
   settled,
 } from '../core/cards.js';
 import { labelOf } from '../core/objects.js';
@@ -54,7 +56,49 @@ export function initFieldsPanel() {
     if (reset) toast(`Back to the layout: ${describeOwnChanges(reset)}. Ctrl+Z brings them back.`, 'ok');
     else toast('Nothing to reset on this card just now.', 'warn');
   });
+  initNotes();
   render(true);
+}
+
+/*
+ * The card's notes. Kept on the record as each key is typed, like Copies, so
+ * a Ctrl+S before the box loses focus saves them. The box remembers whose
+ * notes it shows: while it has focus it is not redrawn under the typing, but
+ * if the card on screen changed meanwhile (a Page Down from elsewhere, a
+ * sheet update) the next keystroke must not land on the new card.
+ */
+let notesShownFor = null;
+
+function initNotes() {
+  const box = $('#cardNotes');
+  if (!box) return;
+  on(box, 'beforeinput', (e) => {
+    if (!isSwitching() && notesShownFor === currentCardId()) return;
+    e.preventDefault();
+    settled().then(() => syncNotes({ force: true }));
+  });
+  on(box, 'input', () => {
+    if (notesShownFor !== currentCardId()) {
+      syncNotes({ force: true });
+      return;
+    }
+    setCardNotes(activeIndex(), box.value);
+  });
+  on(box, 'change', () => syncNotes({ force: true }));
+  bus.on(EVT.CARDS, () => syncNotes());
+  bus.on(EVT.PROJECT, () => syncNotes());
+  syncNotes({ force: true });
+}
+
+const currentCardId = () => cardList()[activeIndex()]?.id ?? null;
+
+function syncNotes({ force = false } = {}) {
+  const box = $('#cardNotes');
+  if (!box) return;
+  const id = currentCardId();
+  if (!force && document.activeElement === box && notesShownFor === id) return;
+  box.value = notesOf(cardList()[activeIndex()]);
+  notesShownFor = id;
 }
 
 /*

@@ -85,6 +85,34 @@ export function setCardQty(index, value) {
   return qty;
 }
 
+/**
+ * A card's notes: words about the card that are never drawn on it — a
+ * playtest result, a rules question, a reminder to redo the art. Like the
+ * count, they live on the record and not on the canvas, so a switch, a
+ * render or an undo cannot touch them. Notes that are only spaces are none.
+ */
+export const MAX_NOTES = 10000;
+export const notesOf = (card) => readNotes(card?.notes);
+
+function readNotes(value) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  return value.slice(0, MAX_NOTES);
+}
+
+/** Set a card's notes. Returns what was kept. */
+export function setCardNotes(index, value) {
+  const cards = cardList();
+  const card = cards[index];
+  if (!card) return '';
+  const notes = readNotes(value);
+  if (notesOf(card) === notes) return notes;
+  if (notes) card.notes = notes;
+  else delete card.notes;
+  state.setDirty(true);
+  bus.emit(EVT.CARDS, cards);
+  return notes;
+}
+
 /** Every slot on the layout, and whether it takes words or artwork. */
 export function slotKinds() {
   const kinds = new Map();
@@ -626,20 +654,30 @@ export function cardLabel(card, index, kinds = slotKinds()) {
 
 /* ---------------------------------------------------------------- filter -- */
 
+const NOTES_TERM = 'notes';
+
 /**
  * Split a filter into terms. Words are matched separately and all must be
  * found; "quoted words" are one term; `slot:words` looks in that field only;
  * `#12` is the card at that place in the strip; `has:changes` the cards that
- * change the layout for themselves (unless a field is called `has`). A prefix
- * that names no field is left as text, so `10:30` still searches for itself.
+ * change the layout for themselves and `has:notes` the cards with notes
+ * (unless a field is called `has`); `notes:words` looks in the notes only
+ * (unless a field is called `notes`). A prefix that names no field is left as
+ * text, so `10:30` still searches for itself.
  */
 export function parseFilter(query, slots = new Set(slotKinds().keys())) {
   const terms = [];
   const pattern = /(?:([^\s:"]+):)?(?:"([^"]*)"?|(\S+))/g;
   for (const match of String(query || '').matchAll(pattern)) {
     let [whole, slot, quoted, word] = match;
-    if (slot === 'has' && !slots.has(slot) && (quoted ?? word ?? '').toLowerCase() === 'changes') {
-      terms.push({ has: 'changes' });
+    const wanted = (quoted ?? word ?? '').toLowerCase();
+    if (slot === 'has' && !slots.has(slot) && (wanted === 'changes' || wanted === 'notes')) {
+      terms.push({ has: wanted });
+      continue;
+    }
+    if (slot === NOTES_TERM && !slots.has(slot)) {
+      const text = wanted.trim();
+      if (text) terms.push({ notes: true, text });
       continue;
     }
     if (slot !== undefined && !slots.has(slot)) {
@@ -672,14 +710,20 @@ function searchable(value) {
 
 /**
  * Does a card's set of values pass every term? `own` is whether the card
- * changes the layout for itself, for `has:changes`.
+ * changes the layout for itself, for `has:changes`; `notes` its notes, which
+ * plain words search as well as the fields — they are where a designer writes
+ * "too strong" or "needs art" to find again.
  */
-export function cardMatches(values, terms, number = 0, own = false) {
+export function cardMatches(values, terms, number = 0, own = false, notes = '') {
+  const noted = String(notes || '').toLowerCase();
   return terms.every((term) => {
     if (term.number !== undefined) return term.number === number;
+    if (term.has === 'notes') return !!noted.trim();
     if (term.has) return own;
+    if (term.notes) return noted.includes(term.text);
     if (term.slot) return searchable(values?.[term.slot]).includes(term.text);
-    return Object.values(values || {}).some((value) => searchable(value).includes(term.text));
+    return noted.includes(term.text) ||
+      Object.values(values || {}).some((value) => searchable(value).includes(term.text));
   });
 }
 
@@ -696,7 +740,7 @@ export function matchingCards(query) {
   const terms = parseFilter(query, new Set(kinds.keys()));
   if (!terms.length) return null;
   const active = activeIndex();
-  const wantsOwn = terms.some((term) => term.has);
+  const wantsOwn = terms.some((term) => term.has === 'changes');
   const out = [];
   cardList().forEach((card, index) => {
     const source = index === active ? captureValues() : card.values || {};
@@ -707,7 +751,7 @@ export function matchingCards(query) {
       const changes = ownChanges(index);
       own = !!(changes.layers || changes.art);
     }
-    if (cardMatches(values, terms, index + 1, own)) out.push(index);
+    if (cardMatches(values, terms, index + 1, own, notesOf(card))) out.push(index);
   });
   return out;
 }
@@ -809,6 +853,7 @@ export async function addCard({ copy = false } = {}) {
   const card = { id: uid('card'), values, qty: copy ? qtyOf(source) : 1 };
   if (copy && source.overrides) card.overrides = JSON.parse(JSON.stringify(source.overrides));
   if (copy && source.framing) card.framing = JSON.parse(JSON.stringify(source.framing));
+  if (copy && notesOf(source)) card.notes = notesOf(source);
   cards.splice(at, 0, card);
   // The copy is the card the list now points at, so leave the pointer where it
   // was and let the switch do the work.
@@ -853,6 +898,12 @@ export function moveCard(index, delta) {
  * leading underscore keeps the batch dialog from guessing a slot for it.
  */
 export const ID_COLUMN = '_id';
+
+/**
+ * The column a card's notes travel in. Bookkeeping like `_id`, so the batch
+ * dialog never offers it as a slot and a batch run never prints it.
+ */
+export const NOTES_COLUMN = '_notes';
 
 /**
  * Append spreadsheet rows as cards. Nothing is rendered: a row becomes the
@@ -914,9 +965,22 @@ export async function addRows(rows, mapping, resolve, { qtyColumn = '' } = {}) {
       if (card.framing && !Object.keys(card.framing).length) delete card.framing;
       card.values = values;
       if (qtyColumn) card.qty = readQuantity(row[qtyColumn]);
+      // A sheet without the column says nothing about notes, so they stay;
+      // a blank cell in it clears them, as a blank field does.
+      if (NOTES_COLUMN in row) {
+        const notes = readNotes(row[NOTES_COLUMN]);
+        if (notes) card.notes = notes;
+        else delete card.notes;
+      }
       touched.add(id);
     } else {
-      cards.push({ id: uid('card'), values, qty: qtyColumn ? readQuantity(row[qtyColumn]) : 1 });
+      const notes = readNotes(row[NOTES_COLUMN]);
+      cards.push({
+        id: uid('card'),
+        values,
+        qty: qtyColumn ? readQuantity(row[qtyColumn]) : 1,
+        ...(notes ? { notes } : {}),
+      });
       added += 1;
     }
   }
@@ -953,10 +1017,10 @@ export async function cardsTable() {
   const kinds = slotKinds();
   const slots = [...kinds.keys()];
   const qtyColumn = kinds.has('qty') ? 'copies' : 'qty';
-  const columns = [ID_COLUMN, ...slots, qtyColumn];
+  const columns = [ID_COLUMN, ...slots, qtyColumn, NOTES_COLUMN];
   let inline = 0;
   const rows = cards.map((card) => {
-    const row = { [ID_COLUMN]: card.id, [qtyColumn]: String(qtyOf(card)) };
+    const row = { [ID_COLUMN]: card.id, [qtyColumn]: String(qtyOf(card)), [NOTES_COLUMN]: notesOf(card) };
     for (const [slot, kind] of kinds) {
       const value = card.values?.[slot];
       if (kind === 'text') {
@@ -1093,6 +1157,7 @@ export function serializeCards({ onlyActive = false } = {}) {
     cards: cards.map((card) => {
       const out = { id: card.id, values: { ...card.values } };
       if (qtyOf(card) !== 1) out.qty = qtyOf(card);
+      if (notesOf(card)) out.notes = notesOf(card);
       const overrides = Object.entries(card.overrides || {}).filter(([id]) => layers.has(id));
       if (overrides.length) out.overrides = Object.fromEntries(overrides);
       const framing = Object.entries(card.framing || {}).filter(([slot, value]) => card.values?.[slot] && value);
@@ -1116,6 +1181,7 @@ export function loadCards(data, { missing = {} } = {}) {
         id: typeof card?.id === 'string' ? card.id : uid('card'),
         values: card?.values && typeof card.values === 'object' ? { ...card.values } : {},
         qty: readQuantity(card?.qty),
+        ...(readNotes(card?.notes) ? { notes: readNotes(card.notes) } : {}),
         ...readOverrides(card?.overrides),
         ...readFramingMap(card?.framing),
       }))

@@ -201,6 +201,7 @@ export function openPrintDialog() {
      changes rather than when the sheets are built — otherwise the first the
      user hears of forty cards is forty cards. */
   let deck = null;
+  let deckFolder = '';
   let deckToken = 0;
   async function syncDeck() {
     const isFolder = source.value === 'folder';
@@ -223,9 +224,11 @@ export function openPrintDialog() {
     // The listing populating the folder select and the user changing it can
     // both land here, so a slower lookup must not overwrite a newer one.
     const token = (deckToken += 1);
-    const found = isFolder && folder.value ? await loadDeck(folder.value) : null;
+    const path = isFolder ? folder.value : '';
+    const found = path ? await loadDeck(path) : null;
     if (token !== deckToken) return;
     deck = found;
+    deckFolder = path;
     useQty.disabled = !deck;
     if (!isFolder) return;
     deckHint.textContent = deck
@@ -441,19 +444,30 @@ export function openPrintDialog() {
       if (!folder.value) throw new Error('pick a folder of rendered cards first');
       const urls = await listExportImages(folder.value);
       if (!urls.length) throw new Error(`no images in ${folder.value}`);
-      if (!deck || !useQty.checked) return { urls, quantities: null };
+      // The list shown is the one looked up for this folder; one still on its
+      // way belongs to the folder before, so ask again rather than use it.
+      const list = !useQty.checked ? null
+        : deckFolder === folder.value ? deck
+        : await loadDeck(folder.value);
+      if (!list) return { urls, quantities: null };
 
       // The list names files; the folder holds them. Match on the name alone
       // and print what is actually there, so a card deleted from the folder is
       // simply missing rather than fatal.
       const byName = new Map(urls.map((url) => [imageFileName(url), url]));
-      const present = deck.filter((card) => byName.has(card.file));
+      const present = list.filter((card) => byName.has(card.file));
       if (!present.length) {
         throw new Error(`${DECK_FILE} in ${folder.value} names none of the images that are there`);
       }
+      // The list is in the order the run wrote the cards, the folder in file
+      // name order; a folder of per-card backs is in file name order too, so
+      // `picked` says which image of the folder each design is.
+      const place = new Map(urls.map((url, index) => [url, index]));
       return {
         urls: present.map((card) => byName.get(card.file)),
         quantities: present.map((card) => card.qty),
+        picked: present.map((card) => place.get(byName.get(card.file))),
+        listed: urls.length,
       };
     }
     const multiplier = Number(dpi.value) / (state.card.dpi || 300);
@@ -515,10 +529,17 @@ export function openPrintDialog() {
       const urls = designs.quantities
         ? expandByQuantity(designs.urls, designs.quantities)
         : designs.urls;
-      const pairedBacks =
-        designs.quantities && backs.length > 1 && backs.length === designs.urls.length
-          ? expandByQuantity(backs, designs.quantities)
+      // One back per image in the folder pairs by file name order, which a
+      // deck list reorders (and may leave images out of): take each design's
+      // own back before repeating it.
+      const designBacks =
+        designs.picked && backs.length > 1 && backs.length === designs.listed
+          ? designs.picked.map((index) => backs[index])
           : backs;
+      const pairedBacks =
+        designs.quantities && designBacks.length > 1 && designBacks.length === designs.urls.length
+          ? expandByQuantity(designBacks, designs.quantities)
+          : designBacks;
 
       const pages = await buildSheets(urls, plan, {
         backs: pairedBacks,

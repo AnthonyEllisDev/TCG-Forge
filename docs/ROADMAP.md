@@ -108,6 +108,9 @@ it.
   gloss* is written, as it is seen on each card, into the black-and-white
   mask a print shop asks for beside the card. See
   [`FINISHES.md`](FINISHES.md).
+- **Card notes** (0.31.0) — words about a card that are never drawn on it,
+  in Card Fields, marked on the strip, found by `has:notes`, carried in Save
+  as CSV's `_notes` column. See [`CARDS.md`](CARDS.md#notes).
 
 ## Next
 

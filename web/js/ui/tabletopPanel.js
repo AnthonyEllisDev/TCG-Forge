@@ -53,6 +53,7 @@ export function openTabletopDialog() {
   const qtyRow = el('label', { class: 'check' }, [useQty, ' Repeat each card by its copies']);
 
   let deck = null;
+  let deckFolder = '';
   let deckToken = 0;
 
   /* How many cards, and so how many sheets, is known before anything is
@@ -65,6 +66,7 @@ export function openTabletopDialog() {
     let note = '';
     if (source.value === 'project') {
       deck = null;
+      deckFolder = '';
       const counts = cardQuantities();
       count = useQty.checked ? counts.reduce((n, qty) => n + qty, 0) : counts.length;
       useQty.disabled = counts.every((qty) => qty === 1);
@@ -73,12 +75,14 @@ export function openTabletopDialog() {
         fit.textContent = 'Pick a folder of rendered cards — a batch run or Export → Every card leaves one.';
         return;
       }
+      const path = folder.value;
       const [images, found] = await Promise.all([
-        listExportImages(folder.value).catch(() => []),
-        loadDeck(folder.value),
+        listExportImages(path).catch(() => []),
+        loadDeck(path),
       ]);
       if (token !== deckToken) return;
       deck = found;
+      deckFolder = path;
       useQty.disabled = !deck;
       if (deck && useQty.checked) {
         const names = new Set(images.map(imageFileName));
@@ -169,9 +173,13 @@ export function openTabletopDialog() {
       if (!folder.value) throw new Error('pick a folder of rendered cards first');
       const urls = await listExportImages(folder.value);
       if (!urls.length) throw new Error(`no images in ${folder.value}`);
-      if (!deck || !useQty.checked) return urls;
+      // A list still on its way belongs to the folder picked before.
+      const list = !useQty.checked ? null
+        : deckFolder === folder.value ? deck
+        : await loadDeck(folder.value);
+      if (!list) return urls;
       const byName = new Map(urls.map((url) => [imageFileName(url), url]));
-      const present = deck.filter((card) => byName.has(card.file));
+      const present = list.filter((card) => byName.has(card.file));
       if (!present.length) throw new Error(`${DECK_FILE} in ${folder.value} names none of the images that are there`);
       return expandByQuantity(present.map((card) => byName.get(card.file)), present.map((card) => card.qty));
     }

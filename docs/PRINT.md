@@ -194,7 +194,10 @@ come from:
   point at the folder it landed in.
 - **A folder holding one image per card** gives each card its own back, paired
   with the fronts in the order the files are listed — so a batch run named
-  `001-…`, `002-…` pairs with a back folder named the same way.
+  `001-…`, `002-…` pairs with a back folder named the same way. When the
+  fronts' `deck.json` repeats cards, each back follows its own card wherever
+  the list puts it and however many copies it asks for, and an image the list
+  leaves out takes its back out with it.
 
 Any other count is refused rather than guessed at, because a set where one card
 quietly lost its back is worse than a set that would not build.

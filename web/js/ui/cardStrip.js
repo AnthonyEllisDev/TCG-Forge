@@ -31,6 +31,7 @@ import {
   isSwitching,
   matchingCards,
   moveCard,
+  notesOf,
   ownChanges,
   qtyOf,
   removeCard,
@@ -266,6 +267,12 @@ async function saveSheet() {
     table.inline ? 'warn' : 'ok', 7000);
 }
 
+/** The first words of a card's notes, on one line, for a tooltip. */
+function shorten(notes) {
+  const line = notes.replace(/\s+/g, ' ').trim();
+  return line.length > 140 ? `${line.slice(0, 139)}…` : line;
+}
+
 /** Keep the picture of the card on screen current. */
 function refreshThumb() {
   clearTimeout(thumbTimer);
@@ -301,6 +308,10 @@ function render() {
     // which is only brought up to date when another card is shown.
     const label = cardLabel(index === active ? { values: captureValues() } : card, index, kinds);
     const thumb = thumbs.get(card.id);
+    // Notes are never drawn, so the tile is the only place they show from the
+    // strip; the tooltip carries a taste of them.
+    const notes = notesOf(card);
+    const tip = notes ? `${label}\nNotes: ${shorten(notes)}` : label;
     const tile = el(
       'button',
       {
@@ -311,9 +322,10 @@ function render() {
         'aria-current': index === active ? 'true' : null,
         'aria-label': `Card ${index + 1} of ${cards.length}: ${label}` +
           (qtyOf(card) > 1 ? `, ${qtyOf(card)} copies` : '') +
+          (notes ? ', has notes' : '') +
           (matched ? '' : ', not matching the filter'),
-        title: label,
-        dataset: { cardId: card.id, title: label },
+        title: tip,
+        dataset: { cardId: card.id, title: tip },
         onClick: () => goTo(index),
       },
       [
@@ -322,6 +334,7 @@ function render() {
           : el('span', { class: 'tile-blank', text: String(index + 1) }),
         el('span', { class: 'tile-label', text: `${index + 1}. ${label}` }),
         qtyOf(card) > 1 ? el('span', { class: 'tile-qty', text: `×${qtyOf(card)}`, 'aria-hidden': 'true' }) : null,
+        notes ? el('span', { class: 'tile-notes', text: '✎', 'aria-hidden': 'true' }) : null,
       ]
     );
     markOwn(tile, index);

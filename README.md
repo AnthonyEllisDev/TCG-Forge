@@ -152,7 +152,8 @@ renamed in one go, and export or print every card at once. **Save as CSV** write
 edit it there and load it back, and the same cards are updated in place. In a
 big set, the strip's **filter** finds cards by any field — `type:sorcery`,
 `"draw a card"`, `#12`, `has:changes` — and Page Down steps through the
-matches. See
+matches. Each card can carry **notes** that are never printed — playtest
+results, questions, "needs new art" — and `has:notes` finds them. See
 [`docs/CARDS.md`](docs/CARDS.md).
 
 **Decks, not just sets.** A count column in the spreadsheet — `qty`, `copies`,

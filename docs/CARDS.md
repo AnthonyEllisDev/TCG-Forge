@@ -74,8 +74,13 @@ narrows the strip to the cards whose fields contain what you type:
 | `art:wyrm` | cards whose artwork's file name contains "wyrm" |
 | `#12` | the twelfth card in the strip |
 | `has:changes` | cards with their own layer changes or art framing (below) |
+| `has:notes` | cards with [notes](#notes) |
+| `notes:cost` | cards whose notes contain "cost" |
 
-A word with a colon that does not name a field (`10:30`) is searched as it is.
+Plain words search a card's notes as well as its fields, so a note like
+"too strong" finds its card. A word with a colon that does not name a field
+(`10:30`) is searched as it is; `has:` and `notes:` mean the above unless the
+layout has a field of that name.
 
 While a filter is on, **‹ / ›** and Page Up / Page Down step through the
 matching cards only, and in the box **Enter** goes to the next match (Shift+Enter
@@ -114,6 +119,25 @@ listed:
 
 This is the same rule as 0.5.0's batch quantities: the count is expanded when
 the page is laid out, never by drawing the card several times.
+
+## Notes
+
+**Notes** at the bottom of Card Fields holds words *about* the card on screen
+that are never drawn on it — a playtest result, a rules question, "needs new
+art", a ruling to remember. They are kept as you type, like Copies, so a save
+straight afterwards includes them.
+
+- A tile whose card has notes is marked `✎`, and its tooltip starts them.
+- `has:notes` in the filter shows the cards that have some; `notes:words`
+  looks in the notes only, and plain words search notes and fields together.
+- **Duplicate** copies the notes; **+ Card** starts without.
+- **Save as CSV** writes them in a `_notes` column, and the sheet brings them
+  back like any other cell: change one, or empty it to clear the card's notes.
+  A sheet without the column leaves every card's notes as they are. Like
+  `_id`, the leading underscore keeps the batch dialog from ever offering the
+  column as a field, so a batch run never prints it.
+- Nothing that draws a card reads them: export, print, tabletop sheets and
+  finish masks are exactly as they were.
 
 ## A change for one card
 
@@ -241,8 +265,8 @@ project of one card, so a fresh set from a spreadsheet is: load the template,
 
 **Save as CSV** in the strip writes every card in the project to
 `workspace/batch/<project-name>.csv` — one row per card, one column per slot,
-plus `qty` for its copies (`copies` if the layout has a slot called `qty`) and
-`_id`, the card's own id. Open it in Excel, Numbers, LibreOffice or Google
+plus `qty` for its copies (`copies` if the layout has a slot called `qty`),
+`_notes` for its [notes](#notes) and `_id`, the card's own id. Open it in Excel, Numbers, LibreOffice or Google
 Sheets and edit a whole set at once: proof-read every rules text in one
 column, renumber costs, rename art, change counts.
 
@@ -316,6 +340,7 @@ A project from 0.7.0 on is version 2 and carries two more keys:
 }
 ```
 
+- `notes` (0.31.0) is a card's notes, written only when it has some.
 - `values` maps slot ids to strings. An art slot holds a workspace path, a data
   URL (placed without the local server, or saved with **Embed images**), or
   `null` for "no art of its own".

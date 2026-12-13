@@ -221,7 +221,7 @@
           <span class="strip-sep"></span>
           <input id="cardFilter" class="strip-filter" type="search" placeholder="Filter" autocomplete="off" spellcheck="false"
             aria-label="Filter cards by their fields" aria-describedby="cardFilterCount"
-            title="Show only the cards whose fields contain every word. &quot;Quoted words&quot; stay together, title:wyrm looks in one field, #12 is card 12, has:changes the cards with their own layer or art changes. Enter goes to the next match, Shift+Enter the previous, Escape clears. Press / to come here.">
+            title="Show only the cards whose fields contain every word. &quot;Quoted words&quot; stay together, title:wyrm looks in one field, #12 is card 12, has:changes the cards with their own layer or art changes, has:notes the cards with notes (notes:words looks in them only). Enter goes to the next match, Shift+Enter the previous, Escape clears. Press / to come here.">
           <span id="cardFilterCount" class="readout" aria-live="polite"></span>
           <span class="strip-sep"></span>
           <button class="btn tiny" data-card-action="add" title="Add an empty card after this one">+ Card</button>
@@ -265,6 +265,11 @@
           </div>
           <div id="iconPalette" class="icon-palette" hidden></div>
           <p class="hint" id="fieldHint">Load a template with named slots and its editable fields appear here.</p>
+          <label class="field card-notes">
+            <span>Notes <span class="card-notes-aside">not printed</span></span>
+            <textarea id="cardNotes" rows="2" maxlength="10000" spellcheck="true"
+              title="Notes about this card — playtest results, questions, things to redo. Saved with the project and in Save as CSV (the _notes column), never drawn. has:notes in the card filter finds the cards that have some."></textarea>
+          </label>
         </div>
       </section>
 
