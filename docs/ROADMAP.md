@@ -111,6 +111,10 @@ it.
 - **Card notes** (0.31.0) — words about a card that are never drawn on it,
   in Card Fields, marked on the strip, found by `has:notes`, carried in Save
   as CSV's `_notes` column. See [`CARDS.md`](CARDS.md#notes).
+- **A set list page** (0.32.0) — exporting every card can also write an
+  `index.html` of the whole set, each card's picture with its words as text,
+  to open, zip or host as it is. See
+  [`CARDS.md`](CARDS.md#a-page-of-the-whole-set).
 
 ## Next
 

@@ -3241,27 +3241,33 @@ try {
     JSON.stringify(lostArt));
 
   /* "Save an editable project file per card" wrote straight over any project
-     of the same name, with none of the backup an ordinary save keeps. */
+     of the same name, with none of the backup an ordinary save keeps — and
+     then (0.32.0) a second run wrote the first run's file over that backup.
+     A hand-made file is now never replaced: the run's goes beside it. */
   const batchBak = await page.evaluate(async () => {
     try {
       const { api } = await import('/js/core/api.js');
       const b = await import('/js/core/batch.js');
       await api.writeJSON('projects/smoke-batch-own.json', { format: 'tcgforge.project', name: 'Hand-made' });
-      await b.runBatch({
+      const run = () => b.runBatch({
         rows: [{ title: 'Own' }], mapping: { title: 'title' },
         options: { pattern: 'smoke-batch-own', subfolder: '', saveProjects: true, multiplier: 1 },
       });
+      await run();
+      await run();
       const now = await api.readJSON('projects/smoke-batch-own.json').catch(() => null);
-      const bak = await api.readJSON('projects/smoke-batch-own.json.bak').catch(() => null);
-      for (const f of ['projects/smoke-batch-own.json', 'projects/smoke-batch-own.json.bak',
-        'exports/smoke-batch-own.png']) await api.trash(f).catch(() => {});
-      return { now: now?.name, bak: bak?.name };
+      const beside = await api.readJSON('projects/smoke-batch-own-2.json').catch(() => null);
+      const names = (await api.listFolder('projects')).map((e) => e.name).filter((n) => n.startsWith('smoke-batch-own'));
+      for (const name of names) await api.trash(`projects/${name}`).catch(() => {});
+      await api.trash('exports/smoke-batch-own.png').catch(() => {});
+      return { now: now?.name, beside: beside?.cards?.[0]?.values?.title, names: names.sort().join(' ') };
     } catch (err) {
       return { error: err.message };
     }
   });
-  check('a batch run keeps a backup of a project file it replaces',
-    batchBak.now && batchBak.bak === 'Hand-made', JSON.stringify(batchBak));
+  check('a batch run never replaces a project file saved by hand, however often it runs',
+    batchBak.now === 'Hand-made' && batchBak.beside === 'Own'
+      && batchBak.names === 'smoke-batch-own-2.json smoke-batch-own.json', JSON.stringify(batchBak));
 
   /* Opening a dialog from the keyboard left focus on the toolbar button
      behind it whenever the dialog's first input was a hidden file picker. */
@@ -9962,6 +9968,222 @@ try {
   await page.click('#cardNotes');
   await page.screenshot({ path: 'smoke-notes.png' });
   await page.evaluate(() => document.activeElement?.blur?.());
+  await pagesFresh();
+
+  /* ---- 0.32.0: template loads, stale deck lists, set list page --------- */
+
+  /* Loading a template asked about unsaved changes before fetching the file
+     and never again, so words typed while it downloaded were wiped without a
+     word. The file is slowed, not held: the fix waits for it. */
+  const tplSlowRoute = '**/api/read?path=templates%2Fneon-unit.json';
+  await pagesFresh();
+  await page.route(tplSlowRoute, async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    route.continue().catch(() => {});
+  });
+  await page.$eval('#templateList [data-path="templates/neon-unit.json"]', (n) => n.click()).catch(() => {});
+  await page.waitForTimeout(300);
+  await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    t.setFieldText('title', 'Typed while it loaded');
+  });
+  let tplAsked = false;
+  for (let i = 0; i < 40 && !tplAsked; i += 1) {
+    await page.waitForTimeout(100);
+    tplAsked = await page.evaluate(() => !document.getElementById('modalRoot').hidden);
+  }
+  for (const button of await page.$$('#modalFoot .btn')) {
+    if ((await button.textContent()) === 'Cancel') { await button.click({ timeout: 3000 }).catch(() => {}); break; }
+  }
+  await page.waitForTimeout(300);
+  const tplTyped = await page.evaluate(() => ({
+    template: window.TCGForge.state.project.templateId,
+    kept: window.TCGForge.editor.objects().some((o) => o.tcgSlot === 'title' && o.text === 'Typed while it loaded'),
+  }));
+  await page.unroute(tplSlowRoute);
+  check('a template still downloading asks before replacing words typed meanwhile',
+    tplAsked && tplTyped.template === 'classic-spell' && tplTyped.kept, JSON.stringify({ tplAsked, ...tplTyped }));
+
+  /* Two template clicks in a row: the slower file used to land last and win
+     over the one clicked last. */
+  await pagesFresh();
+  const tplFirstRoute = '**/api/read?path=templates%2Fblank-starter.json';
+  await page.route(tplFirstRoute, async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    route.continue().catch(() => {});
+  });
+  await page.$eval('#templateList [data-path="templates/blank-starter.json"]', (n) => n.click()).catch(() => {});
+  await page.waitForTimeout(150);
+  await page.$eval('#templateList [data-path="templates/minimal-modern.json"]', (n) => n.click()).catch(() => {});
+  await page.waitForTimeout(2600);
+  const tplLast = await page.evaluate(() => ({
+    template: window.TCGForge.state.project.templateId,
+    asked: !document.getElementById('modalRoot').hidden,
+  }));
+  await page.evaluate(async () => {
+    if (!document.getElementById('modalRoot').hidden) (await import('/js/ui/dialogs.js')).closeModal();
+  });
+  await page.unroute(tplFirstRoute);
+  check('of two template clicks, the one clicked last is the one loaded',
+    tplLast.template === 'minimal-modern' && !tplLast.asked, JSON.stringify(tplLast));
+  await pagesFresh();
+
+  /* A run without a quantity column wrote no deck list, and left the one from
+     an earlier run into the same folder — which then chose what the print
+     dialog printed: the old cards, in the old counts. */
+  const staleDeck = await page.evaluate(async () => {
+    try {
+      const { api } = window.TCGForge;
+      const b = await import('/js/core/batch.js');
+      const opts = { subfolder: 'smoke-stale-deck', pattern: '{title}', multiplier: 0.2 };
+      const first = await b.runBatch({
+        rows: [{ title: 'Alpha', qty: '4' }, { title: 'Beta', qty: '3' }],
+        mapping: { title: 'title' }, options: { ...opts, qtyColumn: 'qty' },
+      });
+      const second = await b.runBatch({
+        rows: [{ title: 'Gamma' }, { title: 'Delta' }], mapping: { title: 'title' }, options: opts,
+      });
+      const names = (await api.listFolder('exports/smoke-stale-deck')).map((e) => e.name).sort();
+      await api.trash('exports/smoke-stale-deck').catch(() => {});
+      return { first: first.deckPath, second: second.deckPath, names: names.join(' ') };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('a run without quantities leaves no deck list from an earlier run behind',
+    staleDeck.first === 'exports/smoke-stale-deck/deck.json' && staleDeck.second === null &&
+      staleDeck.names === 'alpha.png beta.png delta.png gamma.png', JSON.stringify(staleDeck));
+
+  /* The set list page: markup kept balanced and everything else as text. */
+  const setListCore = await page.evaluate(async () => {
+    try {
+      const s = await import('/js/core/setList.js');
+      const html = s.setListHTML({
+        title: 'A & <B>',
+        cards: [
+          { number: 1, file: 'a b.png', heading: '<b>Bolt', qty: 1, fields: [{ label: 'Rules', text: 'x </i><i>y\nz <script>' }] },
+          { number: 2, file: 'c.png', heading: 'Wall', qty: 3, fields: [] },
+        ],
+      });
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      return {
+        title: doc.title,
+        bold: s.markupHTML('a <B>b'),
+        rules: doc.querySelector('dd')?.innerHTML,
+        src: doc.querySelector('img')?.getAttribute('src'),
+        alt: doc.querySelector('img')?.getAttribute('alt'),
+        secondBold: !!doc.querySelectorAll('article')[1]?.querySelector('b'),
+        scripts: doc.querySelectorAll('script').length,
+        summary: doc.querySelector('header p')?.textContent,
+      };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('the set list page keeps bold and italic balanced and writes every other < as text',
+    setListCore.title === 'A & <B>' && setListCore.bold === 'a <b>b</b>' &&
+      setListCore.rules === 'x <i>y<br>z &lt;script&gt;</i>' && setListCore.src === 'a%20b.png' &&
+      setListCore.alt === 'Bolt' && !setListCore.secondBold && setListCore.scripts === 0 &&
+      setListCore.summary === '2 cards · 4 in the deck', JSON.stringify(setListCore));
+
+  /* Every card exported with the page: one entry per card in strip order,
+     its picture the image just written, its words as text, copies counted,
+     notes left out — and the print dialog's folder source still sees only
+     the cards. Without the option nothing is written. */
+  const setListExport = await page.evaluate(async () => {
+    try {
+      const { api, state } = window.TCGForge;
+      const t = await import('/js/core/templates.js');
+      const cards = await import('/js/core/cards.js');
+      const print = await import('/js/ui/printPanel.js');
+      state.project.name = 'Smoke Set List';
+      t.setFieldText('title', 'Ember <i>Wyrm</i>');
+      t.setFieldText('rules', 'Flying {gem}');
+      cards.setCardNotes(0, 'SECRET NOTE');
+      await cards.addCard();
+      t.setFieldText('title', 'Stone Wall');
+      t.setFieldText('rules', 'Defender');
+      cards.setCardQty(1, 3);
+      await cards.switchCard(0);
+      const plain = await cards.exportCards({ multiplier: 0.25 });
+      const before = (await api.listFolder('exports/smoke-set-list')).map((e) => e.name);
+      const run = await cards.exportCards({ multiplier: 0.25, setList: true });
+      const url = api.fileURL(run.setListPath);
+      const html = await (await fetch(url)).text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const images = [];
+      for (const img of doc.querySelectorAll('article img')) {
+        const probe = new Image();
+        probe.src = new URL(img.getAttribute('src'), new URL(url, location.href)).href;
+        await probe.decode().catch(() => {});
+        images.push(probe.naturalWidth);
+      }
+      const printed = await print.listExportImages('exports/smoke-set-list');
+      return {
+        plain: plain.setListPath, before: before.includes('index.html'), path: run.setListPath,
+        headings: [...doc.querySelectorAll('h2')].map((h) => h.textContent.replace(/\s+/g, ' ').trim()),
+        italic: doc.querySelector('h2 i')?.textContent,
+        rules: [...doc.querySelectorAll('dd')].map((d) => d.textContent),
+        images, printed: printed.length, notes: html.includes('SECRET NOTE'),
+      };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('exporting every card with a set list writes a page of the cards beside their images',
+    setListExport.plain === null && setListExport.before === false &&
+      setListExport.path === 'exports/smoke-set-list/index.html' &&
+      setListExport.headings?.join('|') === '#1 Ember Wyrm|#2 Stone Wall ×3' && setListExport.italic === 'Wyrm' &&
+      setListExport.rules?.includes('Flying {gem}') && setListExport.rules?.includes('Defender') &&
+      setListExport.images?.length === 2 && setListExport.images.every((w) => w > 0) &&
+      setListExport.printed === 2 && setListExport.notes === false,
+    JSON.stringify(setListExport));
+
+  /* The export dialog: offered beside Every card, usable only with it. */
+  await page.evaluate(async () => {
+    await window.TCGForge.api.trash('exports/smoke-set-list').catch(() => {});
+    document.getElementById('toasts').innerHTML = '';
+    window.TCGForge.state.setDirty(false);
+  });
+  await page.click('#canvasScroll', { position: { x: 5, y: 5 } }).catch(() => {});
+  await page.keyboard.press('Control+e');
+  await page.waitForSelector('#exportSetList', { timeout: 5000 }).catch(() => {});
+  const setListOffer = await page.evaluate(() => {
+    const box = document.getElementById('exportSetList');
+    return { shown: !!box?.checkVisibility?.(), disabledAlone: box?.disabled };
+  });
+  await page.$eval('#exportEveryCard', (n) => { n.checked = true; n.dispatchEvent(new Event('change')); }).catch(() => {});
+  const setListEnabled = await page.$eval('#exportSetList', (n) => !n.disabled).catch(() => false);
+  await page.check('#exportSetList', { timeout: 3000 }).catch(() => {});
+  await page.screenshot({ path: 'smoke-set-list-dialog.png' });
+  for (const button of await page.$$('#modalFoot .btn')) {
+    if ((await button.textContent()) === 'Export') { await button.click({ timeout: 3000 }).catch(() => {}); break; }
+  }
+  const setListUi = await page.evaluate(async () => {
+    const batch = await import('/js/core/batch.js');
+    const { api } = window.TCGForge;
+    for (let i = 0; i < 100 && !batch.isRendering(); i += 1) await new Promise((r) => setTimeout(r, 20));
+    while (batch.isRendering()) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 300));
+    const toast = Array.from(document.querySelectorAll('#toasts .toast')).map((n) => n.textContent).join(' / ');
+    const names = (await api.listFolder('exports/smoke-set-list').catch(() => [])).map((e) => e.name);
+    return { toast, page: names.includes('index.html') };
+  });
+  await page.evaluate(async () => {
+    if (!document.getElementById('modalRoot').hidden) (await import('/js/ui/dialogs.js')).closeModal();
+  });
+  check('the export dialog offers the set list with Every card and writes it',
+    setListOffer.shown && setListOffer.disabledAlone === true && setListEnabled &&
+      setListUi.page && setListUi.toast.includes('set list page exports/smoke-set-list/index.html'),
+    JSON.stringify({ ...setListOffer, setListEnabled, ...setListUi }));
+  const setListShot = await browser.newPage({ viewport: { width: 1000, height: 760 } });
+  await setListShot.goto(`${BASE}/files/exports/smoke-set-list/index.html`).catch(() => {});
+  await setListShot.waitForTimeout(500);
+  await setListShot.screenshot({ path: 'smoke-set-list.png' }).catch(() => {});
+  await setListShot.close();
+  await page.evaluate(async () => {
+    await window.TCGForge.api.trash('exports/smoke-set-list').catch(() => {});
+  });
   await pagesFresh();
 
   /* ---- graceful degradation ------------------------------------------- */

@@ -321,6 +321,30 @@ row with the same values would be. A numbered layer (`{n:3}/{total}`, see
 [`TEMPLATES.md`](TEMPLATES.md#card-numbering)) counts cards in strip order, in
 the editor and in both of these.
 
+### A page of the whole set
+
+Tick **Also write a set list page** beside *Every card in this project* in the
+Export dialog, and an `index.html` is written into the same folder as the
+images: the set as people outside the editor see it, for playtesters, a group
+chat or a forum post.
+
+- Every card that was written, in strip order, numbered as in the strip
+  (`#12`), with its copies after its name (`×3`).
+- Under each picture, its words as text: the card's first words as the
+  heading — the same words its tile shows — then every other text field
+  that is filled, by the field's label and in the template's order. Picture
+  fields are not listed; the card image is the picture.
+- `<b>` and `<i>` stay bold and italic; anything else written with `<` is
+  shown as typed. Icons are written as their names, `{gem}`.
+- **Notes are left out.** They are the designer's (see [Notes](#notes)).
+
+The page refers to the images by their file names, so the folder is the whole
+thing: open `index.html` from disk, zip the folder, or put it on any static
+web host as it is. It has no script and loads nothing from anywhere else. The
+print and tabletop dialogs read only the images in a folder, so the page does
+not end up on a sheet. It is written again on every export with the option
+ticked, and left alone otherwise.
+
 ## The file
 
 A project from 0.7.0 on is version 2 and carries two more keys:

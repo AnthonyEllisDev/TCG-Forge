@@ -252,8 +252,17 @@ export function openExportDialog() {
       : ` Every card in this project (${cardCount}), one download each`,
   ]);
   everyRow.hidden = cardCount < 2;
+  // A page of the whole set beside the images: only for every card, and only
+  // where there is a folder to put it in.
+  const setList = el('input', { type: 'checkbox', id: 'exportSetList', disabled: true });
+  const setListRow = el('label', { class: 'check' }, [
+    setList,
+    ' Also write a set list page (index.html) showing every card with its text',
+  ]);
+  setListRow.hidden = everyRow.hidden || !api.online;
   const syncEvery = () => {
     toWorkspace.disabled = !api.online || everyCard.checked;
+    setList.disabled = !everyCard.checked;
   };
   on(everyCard, 'change', syncEvery);
 
@@ -274,6 +283,7 @@ export function openExportDialog() {
     bleedHint,
     el('label', { class: 'check' }, [toWorkspace, api.online ? ' Also save into workspace/exports' : ' Save to workspace (needs the local server)']),
     everyRow,
+    setListRow,
     masksRow,
     el('p', { class: 'hint', text: 'Print tip: 300 dpi at 2.5 × 3.5 in is 750 × 1050 px. Export at 1× if your card is already sized for print.' }),
   ]);
@@ -301,6 +311,7 @@ export function openExportDialog() {
                 transparent: transparent.checked,
                 bleedMm,
                 finishMasks: !masksRow.hidden && masks.checked,
+                setList: !setListRow.hidden && setList.checked,
               });
               close();
               return;
@@ -373,9 +384,11 @@ async function exportEveryCard(options) {
   const failed = result.failed.length ? ` · ${result.failed.length} failed: ${result.failed[0].error}` : '';
   toast(
     `Exported ${result.rendered.length} of ${result.total} cards${where ? ` to ${where}` : ''}` +
-      (result.masks.length ? `, ${describeMasks(result.masks.length)} beside them` : '') + failed +
+      (result.masks.length ? `, ${describeMasks(result.masks.length)} beside them` : '') +
+      (result.setListPath ? `, set list page ${result.setListPath}` : '') +
+      (options.setList && !result.setListPath ? ' · the set list page could not be written' : '') + failed +
       describeOverflow(result.overflow),
-    result.failed.length || result.overflow.length ? 'warn' : 'ok',
+    result.failed.length || result.overflow.length || (options.setList && !result.setListPath) ? 'warn' : 'ok',
     result.overflow.length ? 9000 : 5200
   );
 }

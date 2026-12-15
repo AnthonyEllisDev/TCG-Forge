@@ -32,6 +32,7 @@ import { applyRow, isRendering, runBatch, toCSV } from './batch.js';
 import { collapseIcons, expandIcons } from './icons.js';
 import { plainText } from './markup.js';
 import { readQuantity } from './printSheet.js';
+import { SET_LIST_FILE, setListHTML } from './setList.js';
 import {
   applyFraming,
   cleanFraming,
@@ -1070,16 +1071,19 @@ function cardRows() {
  * The deck list is written every time, even when every card is one copy:
  * the folder is overwritten on each export, and a list left from an export
  * whose counts have since changed would print the old deck.
+ *
+ * With `setList`, a page showing the set (core/setList.js) is written beside
+ * the images, from the same rows the images were drawn from.
  */
 export async function exportCards({
-  multiplier = 2, format = 'png', transparent = false, bleedMm = 0, finishMasks = false, onProgress,
+  multiplier = 2, format = 'png', transparent = false, bleedMm = 0, finishMasks = false, setList = false, onProgress,
 } = {}) {
   // The rows are read from the card on screen, so art still being placed on
   // it has to land first (runBatch waits too, but only after this read).
   await settled();
   const { rows, mapping } = cardRows();
   const subfolder = slugify(state.project.name, 'cards');
-  return runBatch({
+  const result = await runBatch({
     rows,
     mapping,
     onProgress,
@@ -1096,6 +1100,52 @@ export async function exportCards({
       prepare: showCardChanges,
     },
   });
+  result.setListPath = setList ? await writeSetList(result, rows) : null;
+  return result;
+}
+
+/**
+ * The set list for an export of every card: the cards that were written, in
+ * strip order, each under its first words with the rest of its text fields
+ * listed by their labels. Pictures are the card image itself; notes are the
+ * designer's and stay out.
+ */
+async function writeSetList(result, rows) {
+  const written = result.rendered.filter((entry) => entry.path);
+  if (!written.length || !api.online) return null;
+  const folder = written[0].path.split('/').slice(0, -1).join('/');
+  const kinds = slotKinds();
+  const labels = new Map((state.project.fields || []).map((field) => [field.id, field.label || field.id]));
+  // The template's own order first, then any slot it does not describe.
+  const slots = [...labels.keys(), ...kinds.keys()]
+    .filter((slot, i, all) => kinds.get(slot) === 'text' && all.indexOf(slot) === i);
+  const cards = written.map(({ index, path, qty }) => {
+    const row = rows[index];
+    const words = (slot) => collapseIcons(String(row[slot] ?? '')).trim();
+    // The heading is what names the card in the strip: its first words.
+    const headSlot = [...kinds.keys()].find((slot) => kinds.get(slot) === 'text' && plainText(words(slot)).trim());
+    return {
+      number: index + 1,
+      file: path.split('/').pop(),
+      heading: headSlot ? words(headSlot).replace(/\s+/g, ' ') : `Card ${index + 1}`,
+      qty,
+      fields: slots
+        .filter((slot) => slot !== headSlot && plainText(words(slot)).trim())
+        .map((slot) => ({ label: labels.get(slot) || slot, text: words(slot) })),
+    };
+  });
+  const path = `${folder}/${SET_LIST_FILE}`;
+  try {
+    await api.writeText(path, setListHTML({
+      title: state.project.name || 'Cards',
+      made: new Date().toISOString().slice(0, 10),
+      cards,
+    }));
+    return path;
+  } catch (err) {
+    console.warn('[cards] could not write the set list', err);
+    return null;
+  }
 }
 
 /** Lay a card's own changes over a batch row: its layers, then its art. */

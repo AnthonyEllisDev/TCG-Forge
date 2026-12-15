@@ -425,6 +425,13 @@ export async function runBatch({
   // identical files with four different numbers in their names.
   const deck = [];
   const uniqueName = uniqueNamer();
+  const projectDir = `projects${folderName ? `/${folderName}` : ''}`;
+  // What the project folder held before the run, and what the run has
+  // written into it since, so a later row never lands on an earlier row's.
+  const projectFiles = {
+    before: saveProjects && api.online && !sink ? await projectFilesIn(projectDir) : new Set(),
+    written: new Set(),
+  };
 
   const wasDirty = state.dirty;
   claimCanvas();
@@ -476,10 +483,10 @@ export async function runBatch({
         if (saveProjects && api.online && !sink) {
           state.project.name = name;
           const project = await serializeProject({ onlyActive: true });
-          const folder = folderName ? `${folderName}/` : '';
-          // Same safety net as an ordinary save: a hand-made project that
-          // happens to share the name is kept beside it.
-          await api.writeJSON(`projects/${folder}${name}.json`, project, { backup: true });
+          project.meta = { ...project.meta, [RUN_MARK]: true };
+          const path = await projectPathFor(projectDir, name, projectFiles);
+          await api.writeJSON(path, project);
+          projectFiles.written.add(path);
         }
 
         onProgress({ index, total: rows.length, name, status: 'done', overflow: crowded });
@@ -505,9 +512,14 @@ export async function runBatch({
 
   // Written after the cards, and only where they landed, so the list always
   // describes a folder that exists. A run without a quantity column writes
-  // nothing: every card is one of itself and the list would say nothing.
+  // none: every card is one of itself and the list would say nothing.
   let deckPath = null;
-  if (qtyColumn && deck.length && toWorkspace && api.online && rendered[0]?.path) {
+  if (!qtyColumn && toWorkspace && api.online && rendered[0]?.path) {
+    // A list left by an earlier run into the same folder would go on
+    // choosing what the print dialog prints from it — the old cards, in the
+    // old counts — so it goes to the trash.
+    await trashStaleDeck(rendered[0].path.split('/').slice(0, -1).join('/'));
+  } else if (qtyColumn && deck.length && toWorkspace && api.online && rendered[0]?.path) {
     const folder = rendered[0].path.split('/').slice(0, -1).join('/');
     deckPath = `${folder}/${DECK_FILE}`;
     try {
@@ -519,6 +531,46 @@ export async function runBatch({
   }
 
   return { rendered, failed, overflow, masks, total: rows.length, deck, deckPath, folder: folderName };
+}
+
+/* A project file a run writes says so, and a later run may write over it.
+   Anything else in the folder — a project someone saved by hand, or a run's
+   file opened and saved again — is someone's own work and is never
+   replaced. */
+const RUN_MARK = 'batchRun';
+
+async function projectFilesIn(dir) {
+  try {
+    return new Set((await api.listFolder(dir)).filter((entry) => !entry.dir).map((entry) => entry.path));
+  } catch {
+    // No folder yet: nothing in it to keep.
+    return new Set();
+  }
+}
+
+/**
+ * Where a row's project goes: its own name, or the first `-2`, `-3`… that is
+ * neither this run's nor someone's own — free, or written by an earlier run.
+ */
+async function projectPathFor(dir, name, { before, written }) {
+  for (let n = 1; n < 1000; n += 1) {
+    const path = `${dir}/${n === 1 ? name : `${name}-${n}`}.json`;
+    if (written.has(path)) continue;
+    if (!before.has(path)) return path;
+    const existing = await api.readJSON(path).catch(() => null);
+    if (existing?.meta?.[RUN_MARK] === true) return path;
+  }
+  throw new Error(`no free project file name for ${name}`);
+}
+
+async function trashStaleDeck(folder) {
+  try {
+    const entries = await api.listFolder(folder);
+    if (!entries.some((entry) => !entry.dir && entry.name === DECK_FILE)) return;
+    await api.trash(`${folder}/${DECK_FILE}`);
+  } catch (err) {
+    console.warn('[batch] could not remove the old deck list', err);
+  }
 }
 
 /** List CSV/JSON data files sitting in workspace/batch. */

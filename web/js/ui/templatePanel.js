@@ -99,7 +99,22 @@ function templateIdOf(tpl) {
   return tpl.id || tpl.file?.replace(/\.json$/i, '') || '';
 }
 
+// Which click a template load belongs to: only the last one may land.
+let loadSeq = 0;
+
 async function load(tpl) {
+  const mine = ++loadSeq;
+  // Fetched before asking about unsaved changes, not after: the card can be
+  // edited while the file is on its way, and a click on another template
+  // meanwhile is the one the user wants.
+  let data;
+  try {
+    data = await loadTemplateFile(tpl.path);
+  } catch (err) {
+    if (mine === loadSeq) toast(`Could not load template: ${err.message}`, 'err');
+    return;
+  }
+  if (mine !== loadSeq) return;
   if (state.dirty) {
     const go = await confirmDialog({
       title: 'Replace the current card?',
@@ -107,10 +122,9 @@ async function load(tpl) {
       confirmLabel: 'Load template',
       danger: true,
     });
-    if (!go) return;
+    if (!go || mine !== loadSeq) return;
   }
   try {
-    const data = await loadTemplateFile(tpl.path);
     const { missingArt = [] } = (await applyTemplate(data)) || {};
     if (missingArt.length) {
       toast(`Loaded template “${data.name}”, but its art is missing (${missingArt.join(', ')}) — the art box is shown instead.`, 'warn', 6000);

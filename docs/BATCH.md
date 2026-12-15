@@ -78,7 +78,7 @@ slot.
 | Format | PNG (lossless, transparency) or JPEG. |
 | Resolution | 1× to 4× of the card's pixel size. 2× of a 750 × 1050 card is 1500 × 2100. |
 | Bleed (mm) | Millimetres added on every side by mirroring the card's own edges, for a print shop. 0 is none. See [`PRINT.md`](PRINT.md#bleed-for-a-print-shop). |
-| Save project files | Also writes an editable `.json` per card into `workspace/projects/<subfolder>/`, so any single card can be opened and tweaked afterwards. |
+| Save project files | Also writes an editable `.json` per card into `workspace/projects/<subfolder>/`, so any single card can be opened and tweaked afterwards. A file a run writes is marked as the run's (`meta.batchRun`), and the next run into the same folder writes over it; a project of the same name that was saved by hand — including a run's file opened and saved again — is never replaced, and the run's file goes beside it as `name-2.json`. |
 | Quantity column | How many of each card the deck wants. See below. |
 
 Existing files with the same name are **overwritten** during a batch run — that
@@ -121,7 +121,9 @@ still rendered **once**. The counts are written beside the images as a small
 ```
 
 The print sheet builder finds that file on its own and lays out the right
-number of copies — see [`PRINT.md`](PRINT.md). A blank, zero or unreadable cell
+number of copies — see [`PRINT.md`](PRINT.md). A later run into the same
+folder *without* a quantity column moves an old `deck.json` to the trash, so a
+list from the earlier run never decides what gets printed from the new one. A blank, zero or unreadable cell
 counts as one, and a single card is capped at 999 copies.
 
 Leave the dropdown on *one of each* and no list is written, which is the

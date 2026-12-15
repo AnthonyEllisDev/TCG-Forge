@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.32.0 — a page of the whole set
+
+- **A set list page.** **Export → Every card in this project** can also
+  write `index.html` beside the images: every card in strip order, its
+  picture and, under it, its words as text — the first words as a heading,
+  then each text field by its label, copies as `×3`, bold and italic kept.
+  The page needs nothing but the folder it sits in, so it opens from disk,
+  zips up and goes on any static host as it is; it has no script and is a
+  set to read and share, not to edit. Notes stay out of it. See
+  [`docs/CARDS.md`](docs/CARDS.md#a-page-of-the-whole-set).
+
+### Fixed
+
+- **Words typed while a template was loading were wiped without asking.**
+  The question about unsaved changes was asked before the template's file
+  was fetched, so a card that was clean at the click and edited while the
+  file arrived was replaced. It is now asked once the file is in.
+- **Two template clicks in a row could load the first one.** Whichever
+  file arrived last was applied, so a slow first click replaced the
+  template clicked after it. Only the last click counts now.
+- **A batch run without a quantity column left an older `deck.json`
+  behind.** A run into a folder that an earlier run had filled with counts
+  kept that list, and the print dialog went on printing the old cards in
+  the old counts and left the new ones out. The old list now goes to the
+  trash.
+- **"Also save an editable project file per card" could destroy a project
+  saved by hand.** A run replaced a project of the same name and kept it
+  once as a `.bak`; the next run wrote its own file over that backup. A
+  run's project files are now marked as the run's, and one is only ever
+  written over another run's: a project saved by hand stays where it is
+  and the run's file goes beside it as `name-2.json`.
+
 ## 0.31.0 — card notes
 
 - **Notes on each card.** Card Fields ends with a **Notes** box for words

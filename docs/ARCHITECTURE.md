@@ -96,6 +96,7 @@ web/
     │   ├── markup.js   <b>/<i> tags in text: bold and italic words, drawn not stored
     │   ├── templates.js template load/save and the slot system
     │   ├── cards.js    multi-card projects: the card list and switching
+    │   ├── setList.js  the set list page written beside an export of every card
     │   ├── batch.js    spreadsheet parsing and set rendering
     │   ├── printSheet.js page geometry and sheet composition
     │   ├── bleed.js    bleed made by mirroring a rendered card's edges
@@ -553,6 +554,19 @@ Properties → *Replace…* is a placement too. The framing also carries flips,
 first so the cover scale is worked out from what shows. `syncActive()` keeps
 a slot's previous framing while its art is `unresolved` (the placeholder has
 none).
+
+**The set list page is built from the rows the images were drawn from**
+(0.32.0). `exportCards({setList: true})` hands the result of `runBatch()` and
+the same `cardRows()` to `writeSetList()`, which lists only the cards that
+were written (a failed row has no image to show), in strip order, and writes
+`core/setList.js`'s `setListHTML()` as `index.html` in the folder the first
+image landed in. Nothing is read back from the canvas, so the page cannot
+disagree with the images. `markupHTML()` reads `<b>`/`<i>` the way
+`core/markup.js` draws them (case-insensitive, open until closed, a stray
+closer ignored) but wraps every run on its own, so the HTML is balanced
+whatever the tags were; everything else is escaped. Image `src` values are
+the file names, percent-encoded, relative to the page. The page has no script;
+`/files/` serves it sandboxed like every workspace file.
 
 **A card's own changes, seen and reset** (0.18.0). `cards.ownChanges(index)`
 counts a card's layers with `tcgBase` and its framed art slots — read from
