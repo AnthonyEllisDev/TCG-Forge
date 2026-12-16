@@ -17,11 +17,12 @@ import {
   isImageJSON,
   makeArtBox,
   makeImage,
+  pictureLook,
   standInForMissingArt,
   styleObject,
   toLayoutJSON,
 } from './objects.js';
-import { fitImage } from './effects.js';
+import { applyFilters, fitImage } from './effects.js';
 import { expandIcons } from './icons.js';
 import { cardForFile, cleanGuides } from './guides.js';
 import { resetCards, settled } from './cards.js';
@@ -166,10 +167,56 @@ export function isImageSlot(targets) {
 /** Artwork that was put into a slot, as opposed to a layer the layout ships. */
 export const isPlacedArt = (obj) => obj?.type === 'image' && !!obj.tcgArtBox;
 
+/** The clip that keeps placed artwork inside its window. */
+function windowClip(box) {
+  return new fabric.Rect({
+    left: box.left,
+    top: box.top,
+    width: box.width,
+    height: box.height,
+    absolutePositioned: true,
+  });
+}
+
+/**
+ * Clip a layer to the card's outline, or stop. Placed artwork is clipped to
+ * its window otherwise, so letting go of the card gives it the window back
+ * rather than no clip at all.
+ */
+export function setCardClip(obj, enabled) {
+  obj.set('tcgClip', enabled);
+  if (!enabled) {
+    if (isPlacedArt(obj)) obj.set('clipPath', windowClip(obj.tcgArtBox));
+    else if (obj.clipPath?.tcgCardClip) obj.set('clipPath', null);
+    return;
+  }
+  const clip = new fabric.Rect({
+    left: 0,
+    top: 0,
+    width: state.card.width,
+    height: state.card.height,
+    rx: state.card.radius,
+    ry: state.card.radius,
+    absolutePositioned: true,
+  });
+  clip.tcgCardClip = true;
+  obj.set('clipPath', clip);
+}
+
+/** Style a picture as the layout styles the art in its slot (pictureLook()). */
+function applyPictureLook(img, look) {
+  if (!look) return;
+  const { filters, shadow, ...props } = look;
+  img.set({ ...props, shadow: shadow ? new fabric.Shadow(shadow) : null });
+  if (img.filters?.length || Object.values(filters || {}).some(Boolean)) applyFilters(img, filters || {});
+  if (props.tcgClip) setCardClip(img, true);
+}
+
 /**
  * Drop artwork into a slot. The target's bounds become the art window: the
  * image is scaled to cover it and clipped to it, so swapping art never breaks
- * the layout.
+ * the layout. Only the picture changes: its effects, condition and finish are
+ * the layout's, and pass from the layer it replaces.
  */
 export async function setFieldImage(slot, url, { assetPath = null } = {}) {
   const targets = editor.findBySlot(slot);
@@ -194,22 +241,24 @@ export async function setFieldImage(slot, url, { assetPath = null } = {}) {
     tcgPlaceholder: placeholderFor(target),
   });
 
-  fitImage(img, box, 'cover');
-  img.set(
-    'clipPath',
-    new fabric.Rect({
-      left: box.left,
-      top: box.top,
-      width: box.width,
-      height: box.height,
-      absolutePositioned: true,
-    })
-  );
+  img.set('clipPath', windowClip(box));
 
   // Whatever holds the slot *now*: a card switch may have put its own art in
   // while this picture loaded, and replacing the layer seen before the wait
   // would leave both pictures in the slot, on every card.
   const current = editor.findBySlot(slot)[0] || null;
+  if (current) {
+    applyPictureLook(img, pictureLook(current));
+    // Art placed by a version that dropped these still has them on the layer
+    // it replaced.
+    const before = isPlacedArt(current) ? current.tcgPlaceholder : null;
+    img.set({
+      tcgShowIf: current.tcgShowIf || before?.tcgShowIf,
+      tcgFinish: current.tcgFinish || before?.tcgFinish,
+    });
+  }
+  // After the look: an outline is part of the size that is fitted.
+  fitImage(img, box, 'cover');
   const index = current ? canvas.getObjects().indexOf(current) : canvas.getObjects().length;
   if (current) canvas.remove(current);
   canvas.add(img);
@@ -247,6 +296,13 @@ export async function clearFieldImage(slot) {
     });
   }
   styleObject(layer);
+  const look = pictureLook(target);
+  // A picture the layout ships wears the look itself; a box keeps it for the
+  // next picture.
+  if (layer.type === 'image') applyPictureLook(layer, look);
+  else layer.set('tcgArtLook', look || undefined);
+  if (target.tcgShowIf) layer.set('tcgShowIf', target.tcgShowIf);
+  if (target.tcgFinish) layer.set('tcgFinish', target.tcgFinish);
 
   const canvas = editor.canvas;
   const index = canvas.getObjects().indexOf(target);
@@ -440,6 +496,12 @@ function placeholderFor(target) {
   // An image the layout ships in a slot would otherwise keep the absolute URL
   // the browser resolved, port and all.
   if (isImageJSON(json) && json.tcgAsset) json.src = api.fileURL(json.tcgAsset);
+  // The artwork carries these on while it is in the slot. Kept here as well,
+  // a condition taken off the artwork would come back with the box.
+  if (json.tcgShowIf) json.visible = true;
+  delete json.tcgShowIf;
+  delete json.tcgFinish;
+  delete json.tcgArtLook;
   return json;
 }
 

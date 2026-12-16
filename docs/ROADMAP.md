@@ -115,6 +115,9 @@ it.
   `index.html` of the whole set, each card's picture with its words as text,
   to open, zip or host as it is. See
   [`CARDS.md`](CARDS.md#a-page-of-the-whole-set).
+- **Cards from a folder of pictures** (0.33.0) — a card for each ticked
+  picture, named after its file, from the library or straight from disk. See
+  [`CARDS.md`](CARDS.md#cards-from-a-folder-of-pictures).
 
 ## Next
 

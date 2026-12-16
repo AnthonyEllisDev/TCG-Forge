@@ -22,6 +22,9 @@
  *               replaced (usually the dashed art box), so the slot can be
  *               emptied again — which is what switching to a card with no art
  *               in that slot does. See templates.clearFieldImage().
+ *   tcgArtLook - on the box a slot shows while a card has no art, how the
+ *               layout styles the art itself (see pictureLook()), so the next
+ *               picture placed there gets it back.
  *   tcgBase   - on a layer the card on screen has changed for itself alone,
  *               the layout's own values for the properties it changed
  *               (OVERRIDE_KEYS). The live layer shows the card's version; this
@@ -32,6 +35,7 @@
  */
 
 import { uid } from '../util/dom.js';
+import { filterValues } from './effects.js';
 import { plainText } from './markup.js';
 
 export const CUSTOM_PROPS = [
@@ -53,6 +57,7 @@ export const CUSTOM_PROPS = [
   'tcgIconColors',
   'tcgArc',
   'tcgPlaceholder',
+  'tcgArtLook',
   'tcgFinish',
   'tcgBase',
   '_baseWidth',
@@ -273,6 +278,54 @@ export function makeLine(points = [0, 0, 300, 0], options = {}) {
   );
 }
 
+/* ------------------------------------------------- how a slot styles its art */
+
+/* What Properties changes about a picture that belongs to the layout, not to
+   the picture: every card's art in the slot is shown this way. */
+const PICTURE_LOOK = [
+  'opacity',
+  'globalCompositeOperation',
+  'visible',
+  'stroke',
+  'strokeWidth',
+  'strokeDashArray',
+  'strokeUniform',
+  'paintFirst',
+  'tcgClip',
+  'selectable',
+  'evented',
+  'hasControls',
+  'lockMovementX',
+  'lockMovementY',
+  'lockRotation',
+  'lockScalingX',
+  'lockScalingY',
+];
+
+/**
+ * How the layer in an art slot — live or serialised — styles the picture: its
+ * opacity, blend, shadow, outline, adjustments and locks, as plain JSON. A box
+ * standing in for art keeps its own looks and answers with what was left with
+ * it (`tcgArtLook`). `null` when there is nothing to carry.
+ */
+export function pictureLook(layer) {
+  if (!layer) return null;
+  if (!isImageJSON(layer)) return layer.tcgArtLook || null;
+  const filters = filterValues(layer);
+  // Hidden by its condition on this card is not hidden by the designer.
+  const hidden = layer.visible === false && !layer.tcgShowIf;
+  const shadow = layer.shadow?.toObject?.() ?? layer.shadow ?? null;
+  const plain = (layer.opacity ?? 1) === 1 &&
+    (layer.globalCompositeOperation || 'source-over') === 'source-over' &&
+    !hidden && layer.selectable !== false &&
+    !shadow && !layer.stroke && !layer.tcgClip && !Object.values(filters).some(Boolean);
+  if (plain) return null;
+  const look = { shadow, filters };
+  for (const key of PICTURE_LOOK) if (layer[key] !== undefined) look[key] = layer[key];
+  look.visible = !hidden;
+  return JSON.parse(JSON.stringify(look));
+}
+
 /**
  * Load an image from any URL (workspace file, data URL or blob) and return a
  * styled fabric image. `assetPath` keeps the workspace-relative origin so the
@@ -328,6 +381,15 @@ export async function standInForMissingArt(canvasJSON) {
       const placeholder = obj?.tcgPlaceholder;
       if (!isImageJSON(obj) || !obj.tcgArtBox || !obj.tcgSlot || !placeholder || typeof placeholder !== 'object') return;
       if (await imageLoads(obj.src)) return;
+      // The stand-in is the slot's layer now, so what the layout says about
+      // the slot's art goes with it, or the next picture would not have it.
+      const look = pictureLook(obj);
+      if (isImageJSON(placeholder)) {
+        const { filters, ...props } = look || {};
+        Object.assign(placeholder, props, look ? { filters: obj.filters } : {});
+      } else if (look) placeholder.tcgArtLook = look;
+      if (obj.tcgShowIf) placeholder.tcgShowIf = obj.tcgShowIf;
+      if (obj.tcgFinish) placeholder.tcgFinish = obj.tcgFinish;
       objects[index] = placeholder;
       missing[obj.tcgSlot] = obj.tcgAsset || obj.src;
     })

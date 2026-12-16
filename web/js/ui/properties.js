@@ -12,7 +12,7 @@ import { history } from '../core/history.js';
 import { assets } from '../core/assets.js';
 import { labelOf } from '../core/objects.js';
 import { cleanArc, textHeightOf } from '../core/arc.js';
-import { collectFields } from '../core/templates.js';
+import { collectFields, setCardClip } from '../core/templates.js';
 import {
   activeIndex,
   beginSlotRename,
@@ -32,6 +32,8 @@ import {
   applyCrop,
   applyFilters,
   cropValues,
+  editGradient,
+  editShadow,
   fillColors,
   fillMode,
   filterValues,
@@ -64,6 +66,7 @@ export function initProperties() {
 
   bus.on(EVT.SELECTION, sync);
   bus.on(EVT.OBJECTS, syncTextValues);
+  bus.on(EVT.OBJECTS, syncLayerValues);
   bus.on(EVT.FONTS, populateFonts);
   bus.on(EVT.CARD, sync);
   populateFonts();
@@ -225,10 +228,13 @@ function resize(obj, width, height) {
       // Whatever the box shows beyond width × scale is its stroke (as Match).
       const extra = obj.getScaledWidth() - obj.width * sx;
       obj.set('width', Math.max(1, w - extra) / sx);
-    } else obj.set('scaleX', editor.scaleToShow(obj, 'x', w));
-    if (lockRatio) {
-      const ratio = obj.type === 'textbox' ? 1 : obj.scaleX;
-      if (obj.type !== 'textbox') obj.set('scaleY', ratio);
+      refit(obj);
+    } else {
+      const was = obj.scaleX || 1;
+      obj.set('scaleX', editor.scaleToShow(obj, 'x', w));
+      // Both sides grow by the same factor; a layer already stretched one way
+      // keeps its shape rather than going back to the one it was drawn with.
+      if (lockRatio) obj.set('scaleY', (obj.scaleY || 1) * (obj.scaleX / was));
     }
   }
   if (height !== null) {
@@ -238,30 +244,26 @@ function resize(obj, width, height) {
       obj.set('tcgFitHeight', Math.max(1, h / (obj.scaleY || 1) - (obj._arcSag || 0)));
       if (obj.tcgAutoFit) editor.autoFitText(obj);
     } else {
+      const was = obj.scaleY || 1;
       obj.set('scaleY', editor.scaleToShow(obj, 'y', h));
-      if (lockRatio) obj.set('scaleX', obj.scaleY);
+      if (lockRatio) obj.set('scaleX', (obj.scaleX || 1) * (obj.scaleY / was));
     }
   }
   obj.setCoords();
+  // The side that followed is shown in the other box.
+  if (lockRatio && obj.type !== 'textbox') {
+    if (width !== null) setVal('pH', Math.round(obj.getScaledHeight()));
+    else setVal('pW', Math.round(obj.getScaledWidth()));
+  }
 }
 
-function setCardClip(obj, enabled) {
-  obj.set('tcgClip', enabled);
-  if (!enabled) {
-    if (obj.clipPath?.tcgCardClip) obj.set('clipPath', null);
-    return;
-  }
-  const clip = new fabric.Rect({
-    left: 0,
-    top: 0,
-    width: state.card.width,
-    height: state.card.height,
-    rx: state.card.radius,
-    ry: state.card.radius,
-    absolutePositioned: true,
-  });
-  clip.tcgCardClip = true;
-  obj.set('clipPath', clip);
+/**
+ * Fit a text layer's words to its box again after something that changes the
+ * room they take. Left alone, they ran out of the box — and were reported as
+ * too long at the smallest size — until the next keystroke or card switch.
+ */
+function refit(obj) {
+  if (isText(obj) && obj.tcgAutoFit) editor.autoFitText(obj);
 }
 
 /* ----------------------------------------------------------------- fill -- */
@@ -274,9 +276,12 @@ function bindFill() {
       el('fillSolid').hidden = mode !== 'solid';
       el('fillGradient').hidden = mode !== 'linear' && mode !== 'radial';
       apply((o) => {
+        // Already filled this way: the colour box cannot show a see-through
+        // colour, so writing it back would make the fill solid.
+        if (fillMode(o) === mode) return;
         if (mode === 'none') setSolidFill(o, '');
         else if (mode === 'solid') setSolidFill(o, el('pFill').value);
-        else {
+        else if (!editGradient(o, { type: mode })) {
           setGradientFill(o, {
             type: mode,
             from: el('gradA').value,
@@ -298,47 +303,47 @@ function bindFill() {
     apply((o) => setSolidFill(o, n.value));
   });
 
-  const gradientUpdate = () => {
+  // Only what was touched is sent: the panel shows two colours and an angle,
+  // and the gradient may hold more than that.
+  const gradientUpdate = (change) => {
     const mode = $('#fillMode .seg-btn.active')?.dataset.mode || 'linear';
     if (mode !== 'linear' && mode !== 'radial') return;
     setText('gradAngleVal', `${el('gradAngle').value}°`);
-    apply((o) =>
+    apply((o) => {
+      if (editGradient(o, change)) return;
       setGradientFill(o, {
         type: mode,
         from: el('gradA').value,
         to: el('gradB').value,
         angle: num(el('gradAngle').value),
-      })
-    );
+      });
+    });
   };
-  bindInput('gradA', gradientUpdate);
-  bindInput('gradB', gradientUpdate);
-  bindInput('gradAngle', gradientUpdate);
+  bindInput('gradA', (n) => gradientUpdate({ from: n.value }));
+  bindInput('gradB', (n) => gradientUpdate({ to: n.value }));
+  bindInput('gradAngle', (n) => gradientUpdate({ angle: num(n.value) }));
 }
 
 /* --------------------------------------------------------------- stroke -- */
 
 function bindStroke() {
-  const update = () =>
-    apply((o) =>
-      setStroke(o, {
-        color: el('pStroke').value,
-        width: num(el('pStrokeWidth').value),
-        style: el('pStrokeStyle').value,
-      })
-    );
+  // Only what was touched, or several layers would all take the first one's
+  // colour and dashes along with a new width. A layer with no outline yet
+  // needs the colour too, to have one at all.
+  const update = (change) =>
+    apply((o) => setStroke(o, o.stroke ? change : { color: el('pStroke').value, ...change }));
 
   bindInput('pStroke', (n) => {
     setVal('pStrokeHex', n.value);
-    update();
+    update({ color: n.value });
   });
   bindInput('pStrokeHex', (n) => {
     if (!isHex(n.value)) return;
     setVal('pStroke', toHex(n.value));
-    update();
+    update({ color: toHex(n.value) });
   });
-  bindInput('pStrokeWidth', update);
-  bindInput('pStrokeStyle', update, 'change');
+  bindInput('pStrokeWidth', (n) => update({ width: num(n.value) }));
+  bindInput('pStrokeStyle', (n) => update({ style: n.value }), 'change');
   bindInput('pPaintFirst', (n) => apply((o) => o.set('paintFirst', n.checked ? 'stroke' : 'fill')), 'change');
   bindInput('pRadius', (n) =>
     apply((o) => {
@@ -351,36 +356,39 @@ function bindStroke() {
 /* --------------------------------------------------------------- shadow -- */
 
 function bindShadow() {
-  const update = () => {
+  // As with the outline: a layer that has a shadow changes only what was
+  // touched; one without gets the shadow the panel describes.
+  const update = (change = {}) => {
     const on_ = el('shadowOn').checked;
     el('shadowControls').hidden = !on_;
-    apply((o) =>
+    apply((o) => {
+      if (on_ && editShadow(o, change)) return;
       setShadow(o, {
         on: on_,
         color: el('shadowColor').value,
         blur: num(el('shadowBlur').value),
         x: num(el('shadowX').value),
         y: num(el('shadowY').value),
-      })
-    );
+      });
+    });
   };
 
-  bindInput('shadowOn', update, 'change');
+  bindInput('shadowOn', () => update(), 'change');
   bindInput('shadowColor', (n) => {
     setVal('shadowHex', n.value);
-    update();
+    update({ color: n.value });
   });
   bindInput('shadowHex', (n) => {
     if (!isHex(n.value)) return;
     setVal('shadowColor', toHex(n.value));
-    update();
+    update({ color: toHex(n.value) });
   });
   bindInput('shadowBlur', (n) => {
     setText('shadowBlurVal', n.value);
-    update();
+    update({ blur: num(n.value) });
   });
-  bindInput('shadowX', update);
-  bindInput('shadowY', update);
+  bindInput('shadowX', (n) => update({ x: num(n.value) }));
+  bindInput('shadowY', (n) => update({ y: num(n.value) }));
 
   on(el('shadowGlowPreset'), 'click', () => {
     const obj = selection()[0];
@@ -409,7 +417,7 @@ function bindText() {
     });
   });
 
-  bindInput('pFontFamily', (n) => apply((o) => o.set('fontFamily', n.value)), 'change');
+  bindInput('pFontFamily', (n) => apply((o) => { o.set('fontFamily', n.value); refit(o); }), 'change');
   bindInput('pFontSize', (n) =>
     apply((o) => {
       const size = clamp(num(n.value), 4, 400);
@@ -423,8 +431,8 @@ function bindText() {
       }
     })
   );
-  bindInput('pLineHeight', (n) => apply((o) => o.set('lineHeight', num(n.value) || 1.16)));
-  bindInput('pCharSpacing', (n) => apply((o) => o.set('charSpacing', num(n.value))));
+  bindInput('pLineHeight', (n) => apply((o) => { o.set('lineHeight', num(n.value) || 1.16); refit(o); }));
+  bindInput('pCharSpacing', (n) => apply((o) => { o.set('charSpacing', num(n.value)); refit(o); }));
 
   on(el('tBold'), 'click', () => toggleText('fontWeight', 'bold', 'normal', 'tBold'));
   on(el('tItalic'), 'click', () => toggleText('fontStyle', 'italic', 'normal', 'tItalic'));
@@ -439,6 +447,7 @@ function bindText() {
       if (!isText(o)) return;
       o.set('tcgUppercase', next);
       o.set('text', next ? String(o.text).toUpperCase() : String(o.text));
+      refit(o);
     });
   });
 
@@ -553,7 +562,7 @@ function toggleText(prop, onValue, offValue, buttonId) {
   const first = selection()[0];
   const next = first?.[prop] === onValue ? offValue : onValue;
   toggleBtn(buttonId, next === onValue);
-  apply((o) => o.set(prop, next));
+  apply((o) => { o.set(prop, next); refit(o); });
 }
 
 function toggleFlag(prop, buttonId) {
@@ -964,6 +973,19 @@ function syncTextValues() {
   } finally {
     syncing = false;
   }
+}
+
+/**
+ * The Layers panel shows, hides, locks and renames a layer without the
+ * selection changing. A stale box here took the first click for nothing, or
+ * wrote the old name back over the new one.
+ */
+function syncLayerValues() {
+  const obj = selection()[0];
+  if (!obj) return;
+  setChecked('pVisible', obj.visible !== false);
+  setChecked('pLocked', obj.selectable === false);
+  if (document.activeElement !== el('pName')) setVal('pName', labelOf(obj));
 }
 
 /** The arc row: only text boxes bend, so other text layers do not show it. */

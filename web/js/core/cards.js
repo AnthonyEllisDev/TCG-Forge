@@ -31,6 +31,7 @@ import { history } from './history.js';
 import { applyRow, isRendering, runBatch, toCSV } from './batch.js';
 import { collapseIcons, expandIcons } from './icons.js';
 import { plainText } from './markup.js';
+import { namesFromFiles } from './fileNames.js';
 import { readQuantity } from './printSheet.js';
 import { SET_LIST_FILE, setListHTML } from './setList.js';
 import {
@@ -555,7 +556,7 @@ const isWorkspacePath = (value) => typeof value === 'string' && !!value && !/^[a
  * the cards naming it. The card on screen is read from its slots, as the
  * filter reads it — unless the canvas is not that card just now.
  */
-function artUses() {
+export function artUses() {
   const kinds = slotKinds();
   const active = activeIndex();
   const live = !switching && !isRendering();
@@ -1002,6 +1003,20 @@ export async function addRows(rows, mapping, resolve, { qtyColumn = '' } = {}) {
   if (added || touched.size) state.setDirty(true);
   bus.emit(EVT.CARDS, cards);
   return { added, updated: touched.size, missing: [...missing] };
+}
+
+/**
+ * Append a card for each picture (`[{picture, file}]` — its workspace path or
+ * data URL, and its file name), with the picture in `artSlot` and a name made
+ * from the file's in `nameSlot`, if one is given. Returns how many were added.
+ */
+export async function addPictureCards(pictures, { artSlot, nameSlot = '' } = {}) {
+  const names = namesFromFiles(pictures.map(({ file }) => file));
+  // Not named after the slots: one called "_id" would be read as a card's id.
+  const rows = pictures.map(({ picture }, i) => ({ picture, name: names[i] }));
+  const mapping = { picture: artSlot, ...(nameSlot ? { name: nameSlot } : {}) };
+  const { added } = await addRows(rows, mapping, (picture) => ({ path: picture }));
+  return added;
 }
 
 /**

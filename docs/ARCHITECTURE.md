@@ -96,6 +96,7 @@ web/
     │   ├── markup.js   <b>/<i> tags in text: bold and italic words, drawn not stored
     │   ├── templates.js template load/save and the slot system
     │   ├── cards.js    multi-card projects: the card list and switching
+    │   ├── fileNames.js card names made from picture file names
     │   ├── setList.js  the set list page written beside an export of every card
     │   ├── batch.js    spreadsheet parsing and set rendering
     │   ├── printSheet.js page geometry and sheet composition
@@ -120,6 +121,7 @@ web/
         ├── tabletopPanel.js the tabletop deck sheet dialog
         ├── missingPanel.js  missing card pictures, and relinking them
         ├── cardStrip.js   the card list under the canvas
+        ├── picturesPanel.js cards made from a set of pictures
         ├── shortcuts.js   keyboard map
         ├── rulers.js      rulers, guide marks, Card Setup → Guides
         ├── recoveryPanel.js the status bar's offer of work kept by a closed session
@@ -179,6 +181,7 @@ Fabric serialises its own properties. TCG Forge adds a small set, listed in
 | `tcgArc` | on a text box: degrees of circle its width spans (positive arches, negative smiles); the curve is made from it, never saved |
 | `tcgFinish` | a print finish, `"foil"` or `"gloss"`: the layer is drawn into that finish's mask when cards are exported |
 | `tcgPlaceholder` | on art placed in a slot: the serialised layer it replaced, so the slot can be emptied again |
+| `tcgArtLook` | on the box a slot shows while a card has no art: how the layout styles the art itself, for the next picture placed there |
 | `tcgBase` | on a layer the card on screen has changed for itself: the layout's own values for what it changed. In undo snapshots only — saved files never carry it |
 | `_baseWidth`, `_baseHeight` | natural image size, used by the crop sliders |
 
@@ -527,7 +530,8 @@ Art slots and group members cannot be changed per card; a copied layer drops
 `tcgBase`, and grouping hands its members back to the layout first. (A copied
 or pasted layer drops `tcgSlot` too, and `editor.toggleGroup()` refuses a
 selection holding a slot — the slot system only sees top-level layers, so a
-slot inside a group would vanish from the card.) Batch runs
+slot inside a group would vanish from the card — or a numbered, conditional or
+finish layer, which are found the same way.) Batch runs
 start every row from the layout snapshot (`layoutSnapshot()`), and a project's
 rows carry `_overrides`, which `runBatch()`'s `prepare` hook lays over the row
 before it is drawn — `batch.js` itself knows nothing of cards.
@@ -554,6 +558,25 @@ Properties → *Replace…* is a placement too. The framing also carries flips,
 first so the cover scale is worked out from what shows. `syncActive()` keeps
 a slot's previous framing while its art is `unresolved` (the placeholder has
 none).
+
+**A slot styles its art** (0.33.0). The picture in an art slot is a new object
+on every switch, row and render, so what Properties set on it has to be handed
+on. `objects.pictureLook(layer)` reads it — opacity, blend, shadow, outline,
+filters, locks, `tcgClip` — as JSON, `null` when all is plain, and
+`setFieldImage()` puts it on the incoming picture before fitting it.
+`clearFieldImage()` leaves it on the box as `tcgArtLook`, where the next
+picture finds it; the box's own opacity or shadow stays the box's.
+`tcgShowIf` and `tcgFinish` belong to the slot whatever it shows, and move with
+it both ways (so `tcgPlaceholder` no longer carries them).
+`standInForMissingArt()` does the same on JSON. Framing is not part of the
+look: that is the card's.
+
+**Cards from pictures are rows** (0.33.0). `cards.addPictureCards()` turns
+`[{picture, file}]` into rows for `addRows()`, with names from
+`fileNames.namesFromFiles()`, which needs the whole list because a leading
+number is only an order when every file has one. `ui/picturesPanel.js` picks the
+pictures; what is ticked is kept by path (or data URL offline), so it survives
+changing folder.
 
 **The set list page is built from the rows the images were drawn from**
 (0.32.0). `exportCards({setList: true})` hands the result of `runBatch()` and

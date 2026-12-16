@@ -511,6 +511,17 @@
 .missing-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--warn); }
 .missing-cards { flex: none; font-size: var(--fs-xs); color: var(--text-dim); }
 
+/* Cards from pictures: a picture to a row, with the name its card will get. */
+.picture-tools { margin-top: 10px; }
+.picture-tools .btn { flex: none; }
+.picture-list { margin: 10px 0; max-height: 44vh; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-sunken); }
+.picture-list .picture-row { display: flex; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--line); }
+.picture-list .picture-row:last-child { border-bottom: 0; }
+.picture-row img { flex: none; width: 40px; height: 40px; object-fit: cover; border-radius: 3px; }
+.picture-file, .picture-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picture-name { color: var(--text); }
+.picture-used { flex: none; font-size: var(--fs-xs); color: var(--text-faint); }
+
 .icon-palette { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
 .icon-palette-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 5px; }
 .icon-palette-head > span:first-child { font-size: var(--fs-xs); font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; }
@@ -646,10 +657,10 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 12px;
+  padding: 4px 10px;
   overflow-x: auto;
 }
-.strip-sep { width: 10px; }
+.strip-sep { width: 4px; }
 /* The controls keep their size; on a narrow window the hint gives way first,
    rather than the deck readout wrapping a word to a line. */
 .strip-bar > * { flex: none; }

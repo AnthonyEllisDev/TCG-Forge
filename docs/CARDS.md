@@ -24,9 +24,11 @@ strings, not a copy of the canvas.
 | | card size, dpi, corners and background |
 | | which layers follow which field (`tcgShowIf`) — though whether a conditional layer is showing depends on the card, since it follows that card's fields |
 
-A card stores *which* picture is in each art slot, not how it was cropped: art
-is fitted to its slot's window when the card is shown, so a crop or nudge made
-to one card's art is not stored with that card.
+How a picture is styled belongs to the slot, not to the picture: the opacity,
+blend, shadow, outline, adjustments, lock, condition and print finish given to
+the art layer are the layout's, and every card's art is shown with them. How
+it sits in its window is each card's own — see
+[Framing a card's artwork](#framing-a-cards-artwork).
 
 ## The strip
 
@@ -35,6 +37,7 @@ to one card's art is not stored with that card.
 | **‹ / ›**, Page Up / Page Down | previous / next card |
 | **+ Card** | an empty card after this one: every text slot blank, every art slot back to its placeholder |
 | **Duplicate** | a copy of this card after it — the quickest way to start a card that shares most of its words (a footer, a type line) |
+| **Pictures…** | a card for each of a set of pictures — see [Cards from a folder of pictures](#cards-from-a-folder-of-pictures) |
 | **⇠ / ⇢** | move this card earlier or later in the list |
 | **Delete** | remove this card, after asking. The last card cannot be deleted |
 | **Copies** | how many of this card the deck wants — see below |
@@ -50,7 +53,10 @@ next.
 
 Layers that are card fields cannot be put in a group: Card Fields, card
 switching and batch runs look for fields among the card's top-level layers
-only. Group the decoration around a field instead. A copied and pasted field
+only. Group the decoration around a field instead. The same goes for a layer
+with a card number, a condition or a print finish, which are read from
+top-level layers too and would stand still inside a group; a finish can be
+given to the group itself. A copied and pasted field
 layer becomes a plain layer, the same as **Duplicate** makes.
 
 Art slots now have a **Clear** button in Card Fields, which takes the artwork out
@@ -248,6 +254,29 @@ missing stops the project opening, and the message names the file.
 
 This is the *Relink* of a desktop-publishing program's Links panel, which
 also searches a folder for files of the same name.
+
+## Cards from a folder of pictures
+
+When the artwork comes first, **Pictures…** in the strip starts the set from
+it: every ticked picture becomes a card on this layout, with the picture in an
+art slot and a name made from its file in a text slot.
+
+- The list is `workspace/assets/art`, all of it or one folder at a time.
+  **Add files…** copies pictures from elsewhere on your computer into the
+  library and ticks them. A picture a card already shows says which card, so
+  a second round with new files is easy to pick out.
+- `ember-wyrm.png` becomes *Ember Wyrm*: dashes and underscores are spaces, and
+  a name in small letters is given capitals. A number in front is dropped when
+  every ticked file has one (`001-ember-wyrm`, `002-…`) and kept otherwise
+  (`7-samurai`). The name each card will get is shown beside its file.
+- **Picture goes in** and **Name from the file goes in** choose the slots, for
+  a layout with more than one. Every other field starts empty.
+
+The cards go at the end of the strip, in the order listed, and the first is
+shown. Nothing is rendered; they are ordinary cards, framed and edited like any
+other, and **Save as CSV** then gives a spreadsheet with the art column filled
+in, ready for the words. Like rows added from a spreadsheet, they are not a
+step **Ctrl+Z** takes back.
 
 ## Filling a project from a spreadsheet
 

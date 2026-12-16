@@ -5,12 +5,13 @@
  */
 
 import { bus, EVT } from '../util/bus.js';
-import { clamp, round } from '../util/dom.js';
+import { clamp, round, uid } from '../util/dom.js';
 import { state } from './state.js';
 import { collapseIcons, expandIcons } from './icons.js';
 import { arcGeometry, cleanArc, textHeightOf } from './arc.js';
 import { plainText } from './markup.js';
 import { FINISHES, cleanFinish } from './finish.js';
+import { refitGradient } from './effects.js';
 import { AXES, MAX_GUIDES, cleanGuides, guideAt, noGuides } from './guides.js';
 import {
   CUSTOM_PROPS,
@@ -92,6 +93,9 @@ class Editor {
 
     c.on('object:modified', (e) => {
       this.bakeScale(e.target);
+      // A box dragged narrower wraps its words again; left unfitted they ran
+      // out of it until something else measured them.
+      if (e.target?.tcgAutoFit) this.autoFitText(e.target);
       this.clearGuides();
       this.touch();
       bus.emit(EVT.SELECTION, this.selection());
@@ -686,6 +690,7 @@ class Editor {
         tcgBase: undefined,
       });
       styleObject(clone);
+      freshMemberIds(clone);
       this.canvas.add(clone);
       clones.push(clone);
     }
@@ -734,6 +739,7 @@ class Editor {
         tcgBase: undefined,
       });
       styleObject(clone);
+      freshMemberIds(clone);
       this.canvas.add(clone);
       pasted.push(clone);
     }
@@ -792,7 +798,9 @@ class Editor {
    * nothing — when a layer in the selection is a card field: the slot system
    * only looks at top-level layers, so a slot inside a group vanished from
    * Card Fields, and the next card switch saved the card without its words and
-   * left them on screen over the next card.
+   * left them on screen over the next card. A card number, a condition and a
+   * print finish are read the same way, and stood still inside a group: every
+   * card printed the first one's number.
    */
   toggleGroup() {
     const active = this.active();
@@ -808,7 +816,7 @@ class Editor {
       this.select(items);
     } else if (this.selection().length > 1) {
       const items = this.selection().slice();
-      if (items.some((o) => o.tcgSlot)) return false;
+      if (items.some((o) => o.tcgSlot || o.tcgShowIf || numberingOf(o) || o.tcgFinish)) return false;
       this.canvas.discardActiveObject();
       // A group is part of the layout, so a change the card on screen made to
       // one of its members for itself cannot come along into it.
@@ -1043,6 +1051,10 @@ class Editor {
       scaleX: 1,
       scaleY: 1,
     });
+    // A gradient is laid out in pixels, so it would stop short of the new
+    // edge. Not for a card's own size: the fill is the layout's, and every
+    // other card still has the layout's size.
+    if (!obj.tcgBase) refitGradient(obj);
     obj.setCoords();
   }
 
@@ -1309,6 +1321,7 @@ class Editor {
     try {
       await this.canvas.loadFromJSON(json);
       this.canvas.getObjects().forEach((o) => styleObject(o));
+      uniqueIds(this.canvas.getObjects());
       // A file written by hand, or by an older version, may not agree with
       // its own conditions; the slots are the truth.
       this.applyConditions();
@@ -1598,6 +1611,27 @@ export function formatNumbering(pattern, { n = 1, total = 1 } = {}) {
  */
 function unlocked(objects) {
   return objects.filter((o) => o.selectable !== false);
+}
+
+/**
+ * Give the layers inside a copied group ids of their own. A card's changes
+ * find their layer by id, so once the copy was ungrouped a change made to one
+ * of a pair came back on the other.
+ */
+function freshMemberIds(obj) {
+  for (const member of obj.type === 'group' ? obj.getObjects() : []) {
+    member.set('tcgId', uid('obj'));
+    freshMemberIds(member);
+  }
+}
+
+/** The same for a file that already holds such a pair: the first keeps the id. */
+function uniqueIds(objects, seen = new Set()) {
+  for (const obj of objects) {
+    if (obj.tcgId && seen.has(obj.tcgId)) obj.set('tcgId', uid('obj'));
+    if (obj.tcgId) seen.add(obj.tcgId);
+    if (obj.type === 'group') uniqueIds(obj.getObjects(), seen);
+  }
 }
 
 /**

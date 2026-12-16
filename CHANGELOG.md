@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.33.0 — cards from a folder of pictures
+
+- **Cards from pictures.** **Pictures…** in the card strip makes a card for
+  each picture you tick, with the picture in the layout's art slot and a name
+  made from its file: `001-ember-wyrm.png` becomes *Ember Wyrm*. Pictures come
+  from `workspace/assets/art`, a folder of it, or straight from disk with
+  **Add files…**, and the ones a card already shows say so. See
+  [`docs/CARDS.md`](docs/CARDS.md#cards-from-a-folder-of-pictures).
+
+### Changed
+
+- **Art effects are now shared by every card**, as the documentation always
+  said. A project whose art was styled on one card will show every card's art
+  that way the next time its cards are shown or exported.
+- A layer with a card number, a condition or a print finish can no longer be
+  put in a group; give the finish to the group instead.
+
+### Fixed
+
+- **Effects on a card's artwork were lost on the first card switch** and left
+  out of *Export → Every card*, batch runs and printing. Opacity, blend,
+  shadow, outline, adjustments, *Show this layer* and the print finish were
+  set on the picture, and every one of those replaces the picture. They now
+  stay with the slot, also across cards with no art.
+- **Grouping froze card numbers, conditions and finishes.** A numbered layer
+  in a group read `001/001` on every card, a conditional one was always shown,
+  and a foil one dropped out of the mask.
+- **Touching a gradient's angle or colours flattened it** to two opaque
+  colours, so Minimal Modern's fade over the artwork became a solid block.
+  Extra stops and see-through ends are kept. Pressing the fill mode a layer
+  already has no longer makes a see-through fill solid either, and changing a
+  shadow's blur or offset keeps its transparency.
+- **Auto-fit text was not fitted again** after a change of width, line height,
+  letter spacing or font, so it ran out of its box and was reported as too
+  long until the next edit.
+- **Unticking *Clip to card* on placed art removed its window**, and the
+  picture spilled over the card.
+- **Layers in a copied group shared ids with the originals**, so after
+  ungrouping, *Only on this card* could move the other copy.
+- A new width, dash or blur set on several layers no longer gives them all the
+  first one's colour as well.
+- Properties follows a layer hidden, locked or renamed in the Layers panel
+  instead of writing the old name back.
+- **Lock ratio** keeps the shape a stretched layer has, and shows the side
+  that followed; a gradient reaches the new edge of a resized box.
+
 ## 0.32.0 — a page of the whole set
 
 - **A set list page.** **Export → Every card in this project** can also

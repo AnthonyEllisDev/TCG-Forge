@@ -540,7 +540,8 @@ export function deleteSelection() {
 
 /** Shared by the Layers panel button and Ctrl+G. */
 export function groupSelection() {
-  if (!editor.toggleGroup()) toast('Card fields cannot go in a group — group the layers around them instead.', 'warn');
+  if (editor.toggleGroup()) return;
+  toast('Card fields, card numbers and layers with a condition or a print finish cannot go in a group — group the layers around them instead.', 'warn', 5200);
 }
 
 /** Shared by the toolbar buttons and Alt+Shift+H / V. */

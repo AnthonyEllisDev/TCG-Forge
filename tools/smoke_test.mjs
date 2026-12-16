@@ -10186,6 +10186,373 @@ try {
   });
   await pagesFresh();
 
+  /* ---- 0.33.0: slot art keeps its effects, panel fixes, cards from pictures */
+
+  const lookPicture = (name, colour) => page.evaluate(async ([file, fill]) => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="${fill}"/></svg>`;
+    const res = await window.TCGForge.api.uploadAsset({
+      category: 'art', group: 'smoke-pictures', filename: file, dataURL: `data:image/svg+xml;base64,${btoa(svg)}`,
+    });
+    return res.path;
+  }, [name, colour]);
+  const lookPaths = [];
+  for (const [name, colour] of [['001-ember-wyrm.svg', '#cc2020'], ['002-storm_caller.svg', '#2040cc'], ['003-Keeper of Glass.svg', '#20aa60']]) {
+    lookPaths.push(await lookPicture(name, colour));
+  }
+
+  /* The layout's effects on an art slot lived on the picture, and a card
+     switch, a batch row and Export -> Every card all replace the picture. */
+  await pagesFresh();
+  const lookSeen = await page.evaluate(async (paths) => {
+    const out = {};
+    try {
+      const { editor, api } = window.TCGForge;
+      const cards = await import('/js/core/cards.js');
+      const t = await import('/js/core/templates.js');
+      const fx = await import('/js/core/effects.js');
+      const place = (path) => cards.placeArt(() => t.setFieldImage('art', api.fileURL(path), { assetPath: path }));
+      const read = () => {
+        const o = editor.findBySlot('art')[0];
+        return [o.type, o.opacity, fx.filterValues(o).invert, !!o.shadow, o.globalCompositeOperation,
+          o.tcgFinish || '', o.tcgShowIf || '', o.stroke || ''].join(' ');
+      };
+      await place(paths[0]);
+      const art = editor.findBySlot('art')[0];
+      fx.applyFilters(art, { ...fx.filterValues(art), invert: true });
+      fx.setShadow(art, { color: 'rgba(0,0,0,0.5)', blur: 6, x: 0, y: 2 });
+      art.set({ opacity: 0.4, globalCompositeOperation: 'multiply', tcgFinish: 'foil', tcgShowIf: 'title',
+        stroke: '#ffffff', strokeWidth: 4 });
+      editor.touch();
+      out.styled = read();
+      await cards.addCard();
+      t.setFieldText('title', 'Second');
+      out.blank = read();
+      await place(paths[1]);
+      out.second = read();
+      await cards.switchCard(0);
+      out.back = read();
+      const pixel = async (url) => {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        return [...g.getImageData(img.width / 2, Math.round(img.height * 0.3), 1, 1).data].join(',');
+      };
+      // Set again, so this is asked even of art that lost it on the way here.
+      editor.findBySlot('art')[0].set({ opacity: 0.4 });
+      out.single = await pixel(editor.toDataURL({ multiplier: 1 }));
+      out.every = await pixel((await cards.renderCards({ multiplier: 1 }))[0]);
+      // A condition taken off the art stays off when the slot is emptied.
+      editor.findBySlot('art')[0].set({ tcgShowIf: undefined, tcgFinish: undefined });
+      await t.clearFieldImage('art');
+      const box = editor.findBySlot('art')[0];
+      out.cleared = [box.type, box.tcgShowIf || '', box.tcgFinish || '', box.opacity].join(' ');
+    } catch (err) { out.error = err.message; }
+    return out;
+  }, lookPaths);
+  const lookWant = 'image 0.4 true true multiply foil title #ffffff';
+  check('effects, condition and finish on slot art stay with the layout through card switches',
+    lookSeen.styled === lookWant && lookSeen.blank?.startsWith('rect 1 false false source-over foil title') &&
+      lookSeen.second === lookWant && lookSeen.back === lookWant && lookSeen.cleared === 'rect   1',
+    JSON.stringify(lookSeen));
+  check('every card is drawn with the effects its art shows on screen',
+    !!lookSeen.single && lookSeen.single === lookSeen.every && lookSeen.single !== '204,32,32,255', `${lookSeen.single} / ${lookSeen.every}`);
+
+  /* The box that stands in for a picture gone from the workspace keeps them
+     for the next picture too. */
+  await pagesFresh();
+  const lookMissing = await page.evaluate(async (paths) => {
+    try {
+      const { editor, api } = window.TCGForge;
+      const t = await import('/js/core/templates.js');
+      const p = await import('/js/core/project.js');
+      await t.setFieldImage('art', api.fileURL(paths[0]), { assetPath: paths[0] });
+      editor.findBySlot('art')[0].set({ opacity: 0.4, tcgFinish: 'gloss' });
+      editor.touch();
+      const gone = 'assets/art/smoke-pictures/never-there.svg';
+      const data = JSON.parse(JSON.stringify(await p.serializeProject()).split(paths[0]).join(gone));
+      await p.openProjectData(data);
+      const stood = editor.findBySlot('art')[0].type;
+      await t.setFieldImage('art', api.fileURL(paths[1]), { assetPath: paths[1] });
+      const o = editor.findBySlot('art')[0];
+      return { stood, type: o.type, opacity: o.opacity, finish: o.tcgFinish };
+    } catch (err) { return { error: err.message }; }
+  }, lookPaths);
+  check('slot art effects survive opening a project whose picture is missing',
+    lookMissing.stood === 'rect' && lookMissing.opacity === 0.4 && lookMissing.finish === 'gloss', JSON.stringify(lookMissing));
+
+  /* Card clip on and off left placed art with no clip at all. */
+  await pagesFresh();
+  await page.evaluate(async (paths) => {
+    const { editor, api } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    await t.setFieldImage('art', api.fileURL(paths[0]), { assetPath: paths[0] });
+    editor.select(editor.findBySlot('art')[0]);
+  }, lookPaths);
+  const lookClip = () => page.evaluate(() => {
+    const { clipPath: c, tcgArtBox: w } = window.TCGForge.editor.findBySlot('art')[0];
+    return { width: c ? Math.round(c.width) : 0, window: Math.round(w.width) };
+  });
+  const lookSetClip = (on_) => page.$eval('#pClip', (n, v) => { n.checked = v; n.dispatchEvent(new Event('change')); }, on_);
+  await lookSetClip(true);
+  const lookClipOn = await lookClip();
+  await lookSetClip(false);
+  const lookClipOff = await lookClip();
+  check('placed art gets its window back when Clip to card is unticked',
+    lookClipOn.width === 750 && lookClipOff.width === lookClipOff.window, JSON.stringify({ lookClipOn, lookClipOff }));
+
+  /* Numbering, conditions and finishes are only read on top-level layers. */
+  await pagesFresh();
+  const lookGroups = {};
+  for (const prop of ['tcgNumbering', 'tcgShowIf', 'tcgFinish']) {
+    await page.evaluate((key) => {
+      const { editor } = window.TCGForge;
+      const a = editor.insert('text');
+      const b = editor.insert('rect');
+      a.set(key, { tcgNumbering: '{n}/{total}', tcgShowIf: 'cost', tcgFinish: 'foil' }[key]);
+      editor.select([a, b]);
+      document.activeElement?.blur?.();
+    }, prop);
+    await page.keyboard.press('Control+g');
+    lookGroups[prop] = await page.evaluate(() => window.TCGForge.editor.objects().some((o) => o.type === 'group'));
+    await pagesFresh();
+  }
+  check('numbered, conditional and foil layers are not frozen inside a group',
+    Object.values(lookGroups).every((made) => made === false), JSON.stringify(lookGroups));
+
+  /* A width or line height changed in the panel left auto-fit text unfitted:
+     out of its box, and reported as too long at the smallest size. */
+  await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    const { editor } = window.TCGForge;
+    t.setFieldText('rules', 'When this card enters the battlefield, it deals two damage to any target. '.repeat(3));
+    editor.select(editor.findBySlot('rules')[0]);
+  });
+  const lookFit = () => page.evaluate(async () => {
+    const { textHeightOf } = await import('/js/core/arc.js');
+    const { editor } = window.TCGForge;
+    const o = editor.findBySlot('rules')[0];
+    return { size: o.fontSize, fits: textHeightOf(o) <= o.tcgFitHeight + 0.5, over: editor.overflowing().length };
+  });
+  await page.fill('#pW', '330');
+  const lookNarrow = await lookFit();
+  await page.fill('#pLineHeight', '2');
+  const lookTall = await lookFit();
+  const lookDragged = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const o = editor.findBySlot('rules')[0];
+    o.set({ lineHeight: 1.16, width: 260 });
+    editor.canvas.fire('object:modified', { target: o });
+    return editor.overflowing().length;
+  });
+  check('auto-fit text is fitted again when its width or line height changes',
+    lookNarrow.fits && !lookNarrow.over && lookTall.fits && lookTall.size < lookNarrow.size && lookDragged === 0,
+    JSON.stringify({ lookNarrow, lookTall, lookDragged }));
+
+  /* The fill panel shows two opaque colours; a fade with a see-through end and
+     a middle stop was rebuilt from them at the first touch of the angle. */
+  const lookStops = await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    const { editor, api } = window.TCGForge;
+    await t.applyTemplate(await api.readJSON('templates/minimal-modern.json'));
+    const panel = editor.objects().find((o) => o.fill?.colorStops?.length > 2);
+    editor.select(panel);
+    document.getElementById('gradAngle').focus();
+    return panel.fill.colorStops.map((s) => `${s.offset} ${s.color}`).join(' | ');
+  });
+  await page.keyboard.press('ArrowRight');
+  const lookStopsAfter = await page.evaluate(() => {
+    const { fill } = window.TCGForge.editor.active();
+    return { stops: fill.colorStops.map((s) => `${s.offset} ${s.color}`).join(' | '), shown: document.getElementById('gradAngle').value };
+  });
+  await page.$eval('#gradA', (n) => { n.value = '#ff0000'; n.dispatchEvent(new Event('input')); });
+  const lookRecoloured = await page.evaluate(() => window.TCGForge.editor.active().fill.colorStops.map((s) => s.color.replace(/\s/g, '')));
+  check('changing a gradient keeps its other stops and see-through ends',
+    lookStops.includes('rgba') && lookStopsAfter.stops === lookStops && lookRecoloured.length === 3 &&
+      lookRecoloured[0] === 'rgba(255,0,0,0)',
+    JSON.stringify({ lookStops, lookStopsAfter, lookRecoloured }));
+
+  await pagesFresh();
+  const lookSolid = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const o = editor.insert('rect');
+    o.set('fill', 'rgba(14,8,6,0.62)');
+    editor.select([]);
+    editor.select(o);
+    document.querySelector('#fillMode [data-mode="solid"]').click();
+    return o.fill;
+  });
+  const lookBaked = await page.evaluate(async () => {
+    const fx = await import('/js/core/effects.js');
+    const { editor } = window.TCGForge;
+    const o = editor.active();
+    fx.setGradientFill(o, { angle: 0 });
+    o.set('scaleX', 2);
+    editor.canvas.fire('object:modified', { target: o });
+    return { width: o.width, end: o.fill.coords.x2 };
+  });
+  check('a see-through fill stays so, and a gradient follows a resized box',
+    lookSolid === 'rgba(14,8,6,0.62)' && Math.abs(lookBaked.width - lookBaked.end) < 0.01,
+    JSON.stringify({ lookSolid, ...lookBaked }));
+
+  /* One setting changed on several layers took the first one's others along. */
+  const lookSeveral = await page.evaluate(async () => {
+    const fx = await import('/js/core/effects.js');
+    const { editor } = window.TCGForge;
+    const [a, b] = [editor.insert('rect'), editor.insert('rect')];
+    fx.setStroke(a, { color: '#ff0000', width: 4, style: 'solid' });
+    fx.setStroke(b, { color: '#00ff00', width: 4, style: 'dashed' });
+    fx.setShadow(a, { color: '#000000', blur: 4, x: 0, y: 0 });
+    fx.setShadow(b, { color: 'rgba(0,0,255,0.5)', blur: 4, x: 9, y: 0 });
+    editor.select([a, b]);
+    const type = (id, value) => {
+      const n = document.getElementById(id);
+      n.value = value;
+      n.dispatchEvent(new Event('input'));
+    };
+    type('pStrokeWidth', '6');
+    type('shadowBlur', '20');
+    return [b.stroke, b.strokeWidth, !!b.strokeDashArray, b.shadow.color, b.shadow.blur, b.shadow.offsetX, a.strokeWidth].join(' ');
+  });
+  check('a width or blur set on several layers leaves their colours and dashes alone',
+    lookSeveral === '#00ff00 6 true rgba(0,0,255,0.5) 20 9 6', lookSeveral);
+
+  /* Hidden or renamed from the Layers panel, Properties went on showing the
+     layer as it was, and wrote the old name back. Lock ratio forgot a layer's
+     shape. */
+  await pagesFresh();
+  const lookPanel = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const o = editor.insert('ellipse');
+    o.set({ scaleX: 1.5, scaleY: 0.75 });
+    editor.select([]);
+    editor.select(o);
+    document.activeElement?.blur?.();
+    o.set('tcgName', 'Banner');
+    document.querySelector('#layerList .layer-row.active .layer-btn').click();
+    const out = {
+      hidden: o.visible === false,
+      visibleBox: document.getElementById('pVisible').checked,
+      name: document.getElementById('pName').value,
+    };
+    document.getElementById('pLockRatio').click();
+    const w = document.getElementById('pW');
+    w.value = String(Math.round(o.getScaledWidth() / 2));
+    w.dispatchEvent(new Event('input'));
+    document.getElementById('pLockRatio').click();
+    out.ratio = Math.round((o.scaleX / o.scaleY) * 100) / 100;
+    out.height = Number(document.getElementById('pH').value) === Math.round(o.getScaledHeight());
+    return out;
+  });
+  check('Properties follows the Layers panel, and Lock ratio keeps a stretched layer\'s shape',
+    lookPanel.hidden && !lookPanel.visibleBox && lookPanel.name === 'Banner' && lookPanel.ratio === 2 && lookPanel.height,
+    JSON.stringify(lookPanel));
+
+  /* Copies of a group held layers with the originals' ids, so a change made
+     for one card came back on the wrong one. */
+  await pagesFresh();
+  const lookIds = await page.evaluate(async () => {
+    try {
+      const { editor } = window.TCGForge;
+      const ids = () => {
+        const all = [];
+        const walk = (list) => list.forEach((o) => { all.push(o.tcgId); if (o.type === 'group') walk(o.getObjects()); });
+        walk(editor.objects());
+        return { count: all.length, unique: new Set(all).size };
+      };
+      editor.select([editor.insert('rect'), editor.insert('rect')]);
+      editor.toggleGroup();
+      await editor.duplicate();
+      const copied = ids();
+      await editor.copy();
+      await editor.paste();
+      const pasted = ids();
+      const json = editor.toJSON();
+      const groups = json.objects.filter((o) => String(o.type).toLowerCase() === 'group');
+      groups[1].objects[0].tcgId = groups[0].objects[0].tcgId;
+      await editor.loadJSON(json);
+      return { copied, pasted, loaded: ids() };
+    } catch (err) { return { error: err.message }; }
+  });
+  check('layers in a copied group have ids of their own',
+    ['copied', 'pasted', 'loaded'].every((k) => lookIds[k] && lookIds[k].count === lookIds[k].unique), JSON.stringify(lookIds));
+
+  /* ---- cards from pictures ---- */
+  const picsNames = await page.evaluate(async () => {
+    const { namesFromFiles } = await import('/js/core/fileNames.js');
+    return [
+      namesFromFiles(['001-ember-wyrm.png', '002_storm_caller.webp', '10 - Keeper of Glass.JPG']),
+      namesFromFiles(['7-samurai.png', 'élan vital.png']),
+      namesFromFiles(['42.png']), namesFromFiles(['1-2.png', '3-4.png']),
+    ].map((list) => list.join('/')).join(' | ');
+  }).catch((err) => err.message);
+  check('file names become card names, with numbering dropped only when every file has it',
+    picsNames === 'Ember Wyrm/Storm Caller/Keeper of Glass | 7 Samurai/Élan Vital | 42 | 2/4', picsNames);
+
+  await pagesFresh();
+  await page.evaluate(async (path) => {
+    const { assets } = await import('/js/core/assets.js');
+    const { api } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    await assets.refresh();
+    await t.setFieldImage('art', api.fileURL(path), { assetPath: path });
+  }, lookPaths[2]);
+  await page.click('[data-card-action="pictures"]', { timeout: 3000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector('#picturesList .picture-used'), null, { timeout: 4000 }).catch(() => {});
+  await page.selectOption('#picturesFolder', 'smoke-pictures', { timeout: 3000 }).catch(() => {});
+  const picsOpen = await page.evaluate(() => ({
+    rows: document.querySelectorAll('#picturesList .picture-row').length,
+    used: [...document.querySelectorAll('#picturesList .picture-row')].map((r) => r.querySelector('.picture-used')?.textContent || '-').join(','),
+    disabled: document.querySelector('#modalFoot .btn.primary')?.disabled,
+  }));
+  check('the pictures dialog lists a folder and says which cards already show a picture',
+    picsOpen.rows === 3 && picsOpen.used === '-,-,on card 1' && picsOpen.disabled === true, JSON.stringify(picsOpen));
+
+  await page.click(`#picturesList [data-picture="${lookPaths[1]}"]`, { timeout: 3000 }).catch(() => {});
+  await page.click(`#picturesList [data-picture="${lookPaths[0]}"]`, { timeout: 3000 }).catch(() => {});
+  // A picture straight from the computer is copied into the library and ticked.
+  const picsFile = path.join(os.tmpdir(), `smoke-night-owl-${Date.now()}.svg`);
+  fs.writeFileSync(picsFile, '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><rect width="60" height="40" fill="#cccc20"/></svg>');
+  await page.setInputFiles('#picturesFiles', picsFile, { timeout: 3000 }).catch(() => {});
+  await page.waitForFunction(() => /3 cards/.test(document.querySelector('#modalFoot .btn.primary')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+  fs.unlinkSync(picsFile);
+  await page.screenshot({ path: 'smoke-pictures-dialog.png' });
+  await page.click('#modalFoot .btn.primary', { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+  const picsAdded = await page.evaluate(async () => {
+    const cards = await import('/js/core/cards.js');
+    const { editor, state } = window.TCGForge;
+    const list = cards.syncActive();
+    return {
+      titles: list.map((c) => c.values.title),
+      art: list.map((c) => c.values.art),
+      active: state.project.activeCard,
+      shown: editor.findBySlot('art')[0]?.tcgAsset,
+      title: editor.findBySlot('title')[0]?.text,
+      closed: document.getElementById('modalRoot').hidden,
+      dirty: state.dirty,
+    };
+  });
+  const picsNew = picsAdded.art.find((p) => /smoke-night-owl/.test(p || ''));
+  check('ticked pictures and added files become named cards, and the first is shown',
+    picsAdded.titles.length === 4 && picsAdded.titles.includes('001 Ember Wyrm') && picsAdded.titles.includes('002 Storm Caller') &&
+      picsAdded.art.includes(lookPaths[0]) && picsAdded.art.includes(lookPaths[1]) && !!picsNew &&
+      picsAdded.active === 1 && picsAdded.shown === picsAdded.art[1] && picsAdded.title === picsAdded.titles[1] &&
+      picsAdded.closed && picsAdded.dirty,
+    JSON.stringify(picsAdded));
+  await page.screenshot({ path: 'smoke-pictures-cards.png' });
+  await page.evaluate(async (extra) => {
+    const { api } = window.TCGForge;
+    if (!document.getElementById('modalRoot').hidden) (await import('/js/ui/dialogs.js')).closeModal();
+    if (extra) await api.trash(extra).catch(() => {});
+    await api.trash('assets/art/smoke-pictures').catch(() => {});
+    await (await import('/js/core/assets.js')).assets.refresh();
+  }, picsNew);
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

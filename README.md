@@ -143,8 +143,8 @@ preview, a progress log and a cancel button. See [`docs/BATCH.md`](docs/BATCH.md
 
 **A whole set in one project.** A strip of cards under the canvas: every card
 shares the layout and keeps its own words and artwork, so a set-wide change is
-one edit. Add, duplicate, reorder and delete cards, turn a spreadsheet into
-cards you can go on editing, give each card a number of copies, nudge or
+one edit. Add, duplicate, reorder and delete cards, turn a spreadsheet — or a
+folder of pictures — into cards you can go on editing, give each card a number of copies, nudge or
 recolour a layer on one card without touching the rest, move and zoom each
 card's picture in its art window, see at a glance which cards have their own
 changes (and reset them), point every card at a picture that was moved or

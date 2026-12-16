@@ -50,36 +50,70 @@ export function setSolidFill(obj, color) {
   obj.set('fill', color);
 }
 
-export function setGradientFill(obj, { type = 'linear', from = '#5b7cfa', to = '#0b1020', angle = 90 } = {}) {
+/** Where a gradient runs on a layer of this size, from edge to edge. */
+function gradientCoords(obj, type, angle) {
   const w = obj.width || 100;
   const h = obj.height || 100;
   const cx = w / 2;
   const cy = h / 2;
-  let coords;
+  if (type === 'radial') return { x1: cx, y1: cy, r1: 0, x2: cx, y2: cy, r2: Math.max(w, h) / 2 };
+  const rad = (angle * Math.PI) / 180;
+  const len = Math.abs(w * Math.cos(rad)) + Math.abs(h * Math.sin(rad));
+  return {
+    x1: cx - (Math.cos(rad) * len) / 2,
+    y1: cy - (Math.sin(rad) * len) / 2,
+    x2: cx + (Math.cos(rad) * len) / 2,
+    y2: cy + (Math.sin(rad) * len) / 2,
+  };
+}
 
-  if (type === 'radial') {
-    coords = { x1: cx, y1: cy, r1: 0, x2: cx, y2: cy, r2: Math.max(w, h) / 2 };
-  } else {
-    const rad = (angle * Math.PI) / 180;
-    const len = Math.abs(w * Math.cos(rad)) + Math.abs(h * Math.sin(rad));
-    coords = {
-      x1: cx - (Math.cos(rad) * len) / 2,
-      y1: cy - (Math.sin(rad) * len) / 2,
-      x2: cx + (Math.cos(rad) * len) / 2,
-      y2: cy + (Math.sin(rad) * len) / 2,
-    };
-  }
-
-  const gradient = new fabric.Gradient({
+function paintGradient(obj, type, angle, colorStops) {
+  obj.set('fill', new fabric.Gradient({
     type,
     gradientUnits: 'pixels',
-    coords,
-    colorStops: [
-      { offset: 0, color: from },
-      { offset: 1, color: to },
-    ],
-  });
-  obj.set('fill', gradient);
+    coords: gradientCoords(obj, type, angle),
+    colorStops,
+  }));
+}
+
+export function setGradientFill(obj, { type = 'linear', from = '#5b7cfa', to = '#0b1020', angle = 90 } = {}) {
+  paintGradient(obj, type, angle, [
+    { offset: 0, color: from },
+    { offset: 1, color: to },
+  ]);
+}
+
+const isGradient = (fill) => fill?.type === 'linear' || fill?.type === 'radial';
+
+/**
+ * Change one thing about a layer's gradient — `type`, `angle`, `from` or
+ * `to` — and keep the rest of it. The panel shows two opaque colours and an
+ * angle, but a gradient may hold more stops than that, and see-through ones:
+ * rebuilding it from what the panel shows turned a fade over the artwork into
+ * a solid block at the first touch of the angle. Returns false for a layer
+ * with no gradient to change.
+ */
+export function editGradient(obj, { type, angle, from, to } = {}) {
+  const fill = obj?.fill;
+  if (!isGradient(fill) || !fill.colorStops?.length) return false;
+  const stops = fill.colorStops.map((stop) => ({ ...stop })).sort((x, y) => x.offset - y.offset);
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  if (from !== undefined) first.color = recolour(first.color, from);
+  if (to !== undefined) last.color = recolour(last.color, to);
+  paintGradient(obj, type ?? fill.type, angle ?? gradientAngle(fill), stops);
+  return true;
+}
+
+/** `hex`, as see-through as the colour it replaces. */
+function recolour(old, hex) {
+  const alpha = new fabric.Color(old).getAlpha();
+  return alpha < 1 ? new fabric.Color(hex).setAlpha(alpha).toRgba() : hex;
+}
+
+/** Run a layer's gradient edge to edge again after its width or height changed. */
+export function refitGradient(obj) {
+  if (isGradient(obj?.fill) && obj.fill.gradientUnits !== 'percentage') editGradient(obj);
 }
 
 /* ------------------------------------------------------------- stroke ---- */
@@ -90,13 +124,16 @@ export function strokeStyleOf(obj) {
   return dash[0] <= (obj.strokeWidth || 1) * 1.2 ? 'dotted' : 'dashed';
 }
 
+/** Set what is given of a layer's stroke; the rest of it stays as it is. */
 export function setStroke(obj, { color, width, style } = {}) {
+  // Dashes are sized from the width, so a new width draws them again.
+  const dashes = style ?? (width === undefined ? null : strokeStyleOf(obj));
   if (color !== undefined) obj.set('stroke', width === 0 ? obj.stroke : color);
   if (width !== undefined) obj.set('strokeWidth', width);
   const w = obj.strokeWidth || 1;
-  if (style === 'dashed') obj.set('strokeDashArray', [w * 3, w * 2]);
-  else if (style === 'dotted') obj.set('strokeDashArray', [w, w * 1.8]);
-  else if (style === 'solid') obj.set('strokeDashArray', null);
+  if (dashes === 'dashed') obj.set('strokeDashArray', [w * 3, w * 2]);
+  else if (dashes === 'dotted') obj.set('strokeDashArray', [w, w * 1.8]);
+  else if (dashes === 'solid') obj.set('strokeDashArray', null);
   obj.set('strokeUniform', true);
 }
 
@@ -112,6 +149,16 @@ export function shadowValues(obj) {
     x: s.offsetX ?? 0,
     y: s.offsetY ?? 4,
   };
+}
+
+/** Change only what is given of a layer's shadow; false when it has none. */
+export function editShadow(obj, change) {
+  const s = obj?.shadow;
+  if (!s) return false;
+  // The colour as the shadow holds it, not as the panel's box shows it: that
+  // box has no room for a see-through one, and moving a slider made it solid.
+  setShadow(obj, { color: s.color, blur: s.blur, x: s.offsetX, y: s.offsetY, ...change });
+  return true;
 }
 
 export function setShadow(obj, values) {
