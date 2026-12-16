@@ -74,7 +74,8 @@ hand.
 
 **Real layer effects.** Solid, linear-gradient and radial-gradient fills;
 strokes with dashed and dotted styles and stroke-behind-fill for crisp text;
-drop shadows and coloured glows; all sixteen canvas blend modes; opacity;
+drop shadows and coloured glows; see-through colours for any of them; all
+sixteen canvas blend modes; opacity;
 clipping to the card; corner radii; image crop and pan; brightness, contrast,
 saturation, blur, grayscale, sepia and invert adjustments.
 

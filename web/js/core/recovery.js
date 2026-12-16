@@ -15,6 +15,7 @@
 import { api } from './api.js';
 import { bus, EVT } from '../util/bus.js';
 import { state } from './state.js';
+import { editor } from './editor.js';
 import { history } from './history.js';
 import { isSwitching, settled } from './cards.js';
 import { isRendering } from './batch.js';
@@ -39,6 +40,7 @@ let seenRevision = -1;
 let changedAt = 0;
 let pendingSince = 0;
 let writing = null;        // the write in flight, so two never overlap
+let removing = null;       // the removal in flight, so it cannot take a newer copy
 let trying = false;        // a timed copy is on its way
 let timer = null;
 
@@ -73,8 +75,10 @@ function tick() {
 /** Whether the canvas is the user's card right now, and nothing is moving it. */
 function canvasIsTheCard() {
   // A run draws spreadsheet rows on the canvas and renames the project after
-  // each; a switch or an undo is halfway between two states of it.
-  return !isRendering() && !isSwitching() && !history.locked;
+  // each; a switch or an undo is halfway between two states of it. Reading the
+  // layers drops a multi-layer selection for a moment, which would let go of
+  // the layers under the user's drag; the next tick tries again.
+  return !isRendering() && !isSwitching() && !history.locked && !editor.isDragging();
 }
 
 /**
@@ -90,6 +94,8 @@ export async function keepCopy() {
   const revision = state.revision;
   writing = (async () => {
     const project = await serializeProject();
+    // An earlier copy still being removed would take this one with it.
+    if (removing) await removing;
     await api.writeJSON(ownPath, {
       format: RECOVERY_FORMAT,
       version: 1,
@@ -122,7 +128,10 @@ async function forgetOwn() {
   written = null;
   pendingSince = 0;
   bus.emit(EVT.RECOVERY, { kept: false });
-  await forget(ownPath).catch((err) => console.warn('[recovery] could not remove the copy', err));
+  removing = forget(ownPath)
+    .catch((err) => console.warn('[recovery] could not remove the copy', err))
+    .finally(() => { removing = null; });
+  await removing;
 }
 
 /* --------------------------------------------------------- offer it back -- */

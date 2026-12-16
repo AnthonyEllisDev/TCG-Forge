@@ -10553,6 +10553,536 @@ try {
   }, picsNew);
   await pagesFresh();
 
+  /* ---- 0.34.0: switches, saves and copies that met in the middle; see-through colours */
+
+  const shownStamp = Date.now();
+  /* A picture no page has fetched yet, so a held request really holds it. */
+  const shownPicture = (name, colour) => page.evaluate(async ([file, fill]) => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="400"><rect width="900" height="400" fill="${fill}"/></svg>`;
+    const res = await window.TCGForge.api.uploadAsset({
+      category: 'art', group: 'smoke-shown', filename: file, dataURL: `data:image/svg+xml;base64,${btoa(svg)}`,
+    });
+    return res.path;
+  }, [`${name}-${shownStamp}.svg`, colour]);
+  /* Holds every request whose address contains `part` until release(). */
+  const shownHold = async (part) => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const held = { seen: 0 };
+    const match = (url) => url.href.includes(part);
+    const handler = async (route) => {
+      held.seen += 1;
+      await gate;
+      await route.continue().catch(() => {});
+    };
+    await page.route(match, handler);
+    held.until = async () => { for (let i = 0; i < 60 && !held.seen; i += 1) await page.waitForTimeout(50); };
+    held.release = async () => { release(); await page.waitForTimeout(700); await page.unroute(match, handler); };
+    return held;
+  };
+  /* Two cards, Alpha (on screen) and Beta, Beta with a picture not yet loaded. */
+  const shownCards = async (beta) => {
+    await pagesFresh();
+    await page.evaluate(async (path) => {
+      const cards = await import('/js/core/cards.js');
+      const t = await import('/js/core/templates.js');
+      t.setFieldText('title', 'Alpha');
+      await cards.addCard();
+      t.setFieldText('title', 'Beta');
+      await cards.switchCard(0);
+      cards.cardList()[1].values.art = path;
+      document.activeElement?.blur?.();
+    }, beta);
+  };
+  const shownTitles = () => page.evaluate(async () => {
+    const cards = await import('/js/core/cards.js');
+    return cards.syncActive().map((c) => c.values.title).join(',');
+  });
+
+  /* A save and a switch both waiting for a picture woke together: the switch
+     moved the pointer and the save read the card being left under it. */
+  await shownCards(null);
+  const shownLate = await shownPicture('late', '#cc2020');
+  let shownHeld = await shownHold(`late-${shownStamp}`);
+  await page.evaluate(async (path) => {
+    const cards = await import('/js/core/cards.js');
+    const t = await import('/js/core/templates.js');
+    const p = await import('/js/core/project.js');
+    const { api } = window.TCGForge;
+    cards.placeArt(() => t.setFieldImage('art', api.fileURL(path), { assetPath: path }));
+    cards.switchCard(1);
+    // A moment later, as a key press is: both are then waiting for the picture.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    window.__shownSave = p.saveProject({ name: 'Smoke Shown', path: 'projects/smoke-shown.json' });
+  }, shownLate);
+  await shownHeld.until();
+  await shownHeld.release();
+  const shownSaved = await page.evaluate(async () => {
+    try {
+      await window.__shownSave;
+      const cards = await import('/js/core/cards.js');
+      const p = await import('/js/core/project.js');
+      const data = await window.TCGForge.api.readJSON('projects/smoke-shown.json');
+      const canvas = data.canvas.objects.find((o) => o.tcgSlot === 'title').text;
+      await p.openProjectPath('projects/smoke-shown.json');
+      await cards.switchCard(data.activeCard ? 0 : 1);
+      return { canvas, named: data.cards[data.activeCard].values.title, after: cards.cardList().map((c) => c.values.title).join(',') };
+    } catch (err) { return { error: err.message }; }
+  });
+  check('a save asked for during a card switch holds every card as itself',
+    shownHeld.seen > 0 && shownSaved.canvas === shownSaved.named && shownSaved.after === 'Alpha,Beta', JSON.stringify(shownSaved));
+
+  /* New while a save is still writing: the file belongs to the old project. */
+  shownHeld = await shownHold('/api/write');
+  await page.evaluate(async () => {
+    const p = await import('/js/core/project.js');
+    const t = await import('/js/core/templates.js');
+    t.setFieldText('title', 'Changed');
+    window.__shownSave = p.saveProject({});
+  });
+  await shownHeld.until();
+  await page.evaluate(async () => (await import('/js/core/project.js')).newProject({}));
+  await shownHeld.release();
+  const shownNew = await page.evaluate(async () => {
+    await window.__shownSave;
+    const { state, api } = window.TCGForge;
+    const data = await api.readJSON('projects/smoke-shown.json');
+    return { path: state.project.path, name: state.project.name, file: data.name, layers: data.canvas.objects.length > 5 };
+  });
+  check('a project started while the last one is saving does not take over its file',
+    shownHeld.seen > 0 && shownNew.path === null && shownNew.name === 'Untitled Card' && shownNew.file === 'Smoke Shown' && shownNew.layers,
+    JSON.stringify(shownNew));
+
+  /* The same while pictures embed, which is where a save takes its time. */
+  await shownCards(null);
+  await page.evaluate(async (path) => {
+    const t = await import('/js/core/templates.js');
+    const { api, state } = window.TCGForge;
+    await t.setFieldImage('art', api.fileURL(path), { assetPath: path });
+    state.project.name = 'Smoke Embed';
+  }, shownLate);
+  shownHeld = await shownHold(`late-${shownStamp}`);
+  await page.evaluate(async () => {
+    const p = await import('/js/core/project.js');
+    const { state } = window.TCGForge;
+    const before = state.settings.embedImages;
+    state.settings.embedImages = true;
+    window.__shownSave = p.saveProject({ path: 'projects/smoke-shown-embed.json' }).finally(() => { state.settings.embedImages = before; });
+  });
+  await shownHeld.until();
+  await page.evaluate(async () => (await import('/js/core/project.js')).newProject({ width: 400, height: 400 }));
+  await shownHeld.release();
+  const shownEmbed = await page.evaluate(async () => {
+    await window.__shownSave;
+    const data = await window.TCGForge.api.readJSON('projects/smoke-shown-embed.json');
+    const card = data.cards[0].values.art || '';
+    return { name: data.name, width: data.card.width, fields: data.fields.length, art: card.slice(0, 10), path: window.TCGForge.state.project.path };
+  });
+  check('a project embedding its pictures is written whole after New is pressed',
+    shownEmbed.name === 'Smoke Embed' && shownEmbed.width === 750 && shownEmbed.fields > 3 && shownEmbed.art === 'data:image' && shownEmbed.path === null,
+    JSON.stringify(shownEmbed));
+
+  /* A layer moved while the next card's picture loads is an edit to save. */
+  await page.evaluate(async () => (await import('/js/core/project.js')).newProject({ width: 750, height: 1050 }));
+  const shownBeta = await shownPicture('beta', '#2040cc');
+  await shownCards(shownBeta);
+  await page.evaluate(() => window.TCGForge.state.setDirty(false));
+  shownHeld = await shownHold(`beta-${shownStamp}`);
+  await page.evaluate(async () => { window.__shownSwitch = (await import('/js/core/cards.js')).switchCard(1); });
+  await shownHeld.until();
+  const shownCleanMid = await page.evaluate(() => {
+    const { editor, state } = window.TCGForge;
+    const plate = editor.objects().find((o) => o.type === 'rect' && !o.tcgSlot);
+    const clean = !state.dirty;
+    editor.select(plate);
+    window.__shownLeft = plate.left;
+    return clean;
+  });
+  await page.keyboard.press('Shift+ArrowRight');
+  await shownHeld.release();
+  const shownMoved = await page.evaluate(async () => {
+    await window.__shownSwitch;
+    const cards = await import('/js/core/cards.js');
+    const { editor, state } = window.TCGForge;
+    const plate = editor.objects().find((o) => o.type === 'rect' && !o.tcgSlot);
+    const out = { moved: Math.round(plate.left - window.__shownLeft), dirty: state.dirty };
+    state.setDirty(false);
+    await cards.switchCard(0);
+    await cards.switchCard(1);
+    out.looking = state.dirty;
+    return out;
+  });
+  check('a layer moved while a card is being shown leaves the project unsaved, and looking does not',
+    shownCleanMid && shownMoved.moved === 10 && shownMoved.dirty === true && shownMoved.looking === false, JSON.stringify(shownMoved));
+
+  /* Words or a slot name typed in Properties while a card is being drawn. */
+  const shownGamma = await shownPicture('gamma', '#20aa60');
+  await shownCards(shownGamma);
+  shownHeld = await shownHold(`gamma-${shownStamp}`);
+  await page.evaluate(async () => { window.__shownSwitch = (await import('/js/core/cards.js')).switchCard(1); });
+  await shownHeld.until();
+  await page.evaluate(() => { const { editor } = window.TCGForge; editor.select(editor.findBySlot('title')[0]); });
+  await page.click('#pText');
+  await page.keyboard.type('Lost');
+  const shownTyped = await page.evaluate(() => window.TCGForge.editor.findBySlot('title')[0].text);
+  await page.click('#pSlot');
+  await page.keyboard.type('x');
+  const shownSlot = await page.evaluate(() => !!window.TCGForge.editor.findBySlot('title').length);
+  await shownHeld.release();
+  await page.evaluate(async () => { await window.__shownSwitch; document.activeElement.blur(); });
+  const shownAfter = await shownTitles();
+  check('Properties does not take words or a slot name while a card is being drawn',
+    shownHeld.seen > 0 && shownTyped === 'Alpha' && shownSlot && shownAfter === 'Alpha,Beta', JSON.stringify({ shownTyped, shownSlot, shownAfter }));
+
+  /* Duplicate pressed while the card's new picture loads. */
+  const shownDelta = await shownPicture('delta', '#aa20aa');
+  await shownCards(null);
+  shownHeld = await shownHold(`delta-${shownStamp}`);
+  await page.evaluate(async (path) => {
+    const cards = await import('/js/core/cards.js');
+    const t = await import('/js/core/templates.js');
+    cards.placeArt(() => t.setFieldImage('art', window.TCGForge.api.fileURL(path), { assetPath: path }));
+    window.__shownCopy = cards.addCard({ copy: true });
+  }, shownDelta);
+  await shownHeld.until();
+  await shownHeld.release();
+  const shownCopied = await page.evaluate(async () => {
+    await window.__shownCopy;
+    return (await import('/js/core/cards.js')).syncActive().map((c) => c.values.art);
+  });
+  check('a card duplicated while its picture loads gets that picture',
+    shownCopied.length === 3 && shownCopied[0] === shownDelta && shownCopied[1] === shownDelta, JSON.stringify(shownCopied));
+
+  /* Restoring removes this tab's old copy; a slow removal took the new one. */
+  await pagesFresh();
+  const shownSlowForget = async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue().catch(() => {}); };
+  await page.route('**/api/forget', shownSlowForget);
+  const shownKept = await page.evaluate(async () => {
+    try {
+      const r = await import('/js/core/recovery.js');
+      const p = await import('/js/core/project.js');
+      const { api, state } = window.TCGForge;
+      const project = await p.serializeProject({ embed: false });
+      await api.writeJSON('.recovery/smoke-shown.json', {
+        format: r.RECOVERY_FORMAT, version: 1, savedAt: new Date().toISOString(), path: null, project,
+      });
+      state.setDirty(true);
+      const own = await r.keepCopy();
+      await r.restoreCopy('.recovery/smoke-shown.json');
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const left = (await api.listFolder('.recovery')).map((e) => e.path);
+      return { own: !!own, kept: left.includes(own), other: left.includes('.recovery/smoke-shown.json'), dirty: state.dirty };
+    } catch (err) { return { error: err.message }; }
+  });
+  await page.unroute('**/api/forget', shownSlowForget);
+  check('restored work keeps its own copy even when the old one is slow to go',
+    shownKept.own && shownKept.kept && !shownKept.other && shownKept.dirty, JSON.stringify(shownKept));
+
+  /* The kept copy is written on a timer, also while layers are being dragged. */
+  await pagesFresh();
+  const shownDragAt = await page.evaluate(() => {
+    const { editor, state } = window.TCGForge;
+    window.__shownSnap = state.settings.snap;
+    state.settings.snap = false;
+    const made = [100, 220].map((left) => {
+      const r = editor.insert('rect');
+      r.set({ width: 100, height: 100, left, top: 200 });
+      r.setCoords();
+      return r;
+    });
+    window.__shownRects = made;
+    editor.select(made);
+    const b = editor.canvas.upperCanvasEl.getBoundingClientRect();
+    return { x: b.left + 150 * editor.zoom, y: b.top + 250 * editor.zoom, zoom: editor.zoom };
+  });
+  await page.mouse.move(shownDragAt.x, shownDragAt.y);
+  await page.mouse.down();
+  await page.mouse.move(shownDragAt.x + 40, shownDragAt.y, { steps: 4 });
+  await page.waitForTimeout(4200);
+  await page.mouse.move(shownDragAt.x + 120, shownDragAt.y, { steps: 6 });
+  await page.mouse.up();
+  const shownDragged = await page.evaluate(() => {
+    window.TCGForge.state.settings.snap = window.__shownSnap;
+    return window.__shownRects.map((r) => Math.round(r.getBoundingRect().left));
+  });
+  const shownDragWant = Math.round(100 + 120 / shownDragAt.zoom);
+  check('a long drag of several layers is not let go when the unsaved copy is due',
+    Math.abs(shownDragged[0] - shownDragWant) <= 2 && Math.abs(shownDragged[1] - shownDragWant - 120) <= 2,
+    `${shownDragged.join(' ')}, want ${shownDragWant}`);
+
+  /* Arrow keys, then Align: the box has to have come along. */
+  await pagesFresh();
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const made = [100, 200].map((left) => {
+      const r = editor.insert('rect');
+      r.set({ width: 60, height: 60, left, top: left });
+      r.setCoords();
+      return r;
+    });
+    window.__shownRects = made;
+    editor.select(made);
+    document.activeElement?.blur?.();
+  });
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press('Shift+ArrowRight');
+  const shownNudged = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    editor.align('left', { to: 'selection' });
+    return window.__shownRects.map((r) => Math.round(r.getBoundingRect().left));
+  });
+  check('aligning after arrow keys lines layers up where they are now', shownNudged.join() === '150,150', shownNudged.join());
+
+  /* Grouping lifted layers over everything; picking the upper one first
+     turned the two round inside the group. */
+  await pagesFresh();
+  const shownStack = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const cards = await import('/js/core/cards.js');
+    const made = ['One', 'Two'].map((name, i) => {
+      const r = editor.insert('rect');
+      r.set('tcgName', name);
+      editor.moveToIndex(r, 1 + i);
+      return r;
+    });
+    const order = () => editor.objects().map((o) => (made.includes(o) ? o.tcgName : o.type === 'group' ? 'G' : '.')).join('');
+    const out = { before: order() };
+    const was = Math.round(made[0].getBoundingRect().left);
+    editor.select([made[1], made[0]]);
+    editor.toggleGroup();
+    const group = editor.active();
+    out.grouped = order();
+    out.inside = group.getObjects().map((o) => o.tcgName).join();
+    // This card moves the group for itself; ungrouping gives the layers back.
+    cards.setOverride(group, true);
+    editor.nudge(90, 0);
+    editor.toggleGroup();
+    out.ungrouped = order();
+    out.shift = Math.round(made[0].getBoundingRect().left) - was;
+    return out;
+  });
+  check('grouping and ungrouping keep the stacking order, and the layout its place',
+    shownStack.before.startsWith('.OneTwo.') && shownStack.grouped.startsWith('.G.') && shownStack.inside === 'One,Two' &&
+      shownStack.ungrouped === shownStack.before && shownStack.shift === 0, JSON.stringify(shownStack));
+
+  /* A copy of slot art kept the window's clip, which stays with the window. */
+  await pagesFresh();
+  const shownCopyArt = await page.evaluate(async (path) => {
+    const { editor, api } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    const bits = [];
+    for (const angle of [0, 90]) {
+      await t.setFieldImage('art', api.fileURL(path), { assetPath: path });
+      const art = editor.findBySlot('art')[0];
+      art.set('flipX', true);
+      art.rotate(angle);
+      art.setCoords();
+      const win = art.tcgArtBox;
+      editor.select(art);
+      await editor.duplicate();
+      const copy = editor.active();
+      const r = copy.getBoundingRect();
+      const off = [r.left - 24 - win.left, r.top - 24 - win.top, r.width - win.width, r.height - win.height];
+      copy.set({ left: copy.left, top: copy.top + 500 });
+      copy.setCoords();
+      editor.objects().forEach((o) => { if (o !== copy) o.visible = false; });
+      const img = new Image();
+      img.src = editor.toDataURL({ multiplier: 1 });
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = 750; c.height = 1050;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const at = copy.getCenterPoint();
+      bits.push({
+        // Turned a quarter the picture no longer fills the window; the copy is what showed of it.
+        fits: angle ? off[2] <= 3 && off[3] <= 3 : off.every((v) => Math.abs(v) <= 3),
+        off: off.map(Math.round).join(),
+        pixel: [...g.getImageData(Math.round(at.x), Math.min(1040, Math.round(at.y)), 1, 1).data].slice(0, 3).join(),
+      });
+      await t.applyTemplate(await api.readJSON('templates/classic-spell.json'));
+    }
+    return bits;
+  }, shownLate);
+  check('a copy of slot art is the part that showed, and can be moved away',
+    shownCopyArt.every((b) => b.fits && b.pixel === '204,32,32'), JSON.stringify(shownCopyArt));
+
+  /* An outline moved the art's middle off its window's. */
+  await page.evaluate(async (path) => {
+    const { editor, api } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    await t.setFieldImage('art', api.fileURL(path), { assetPath: path });
+    editor.select(editor.findBySlot('art')[0]);
+  }, shownLate);
+  await page.fill('#pStrokeWidth', '12');
+  const shownOutline = await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    const art = window.TCGForge.editor.findBySlot('art')[0];
+    return { width: art.strokeWidth, framing: t.readFraming(art), own: !document.getElementById('cardOwn').hidden };
+  });
+  check('an outline on slot art does not count as framing it',
+    shownOutline.width === 12 && shownOutline.framing === null && !shownOutline.own, JSON.stringify(shownOutline));
+
+  /* Layers clipped to the card kept the old card's outline. */
+  const shownClip = await page.evaluate(async () => {
+    const { editor, state } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    const r = editor.insert('rect');
+    t.setCardClip(r, true);
+    const { width, radius } = state.card;
+    editor.setCard({ width: 1200, radius: 10 });
+    const out = [r.clipPath.width, r.clipPath.rx];
+    editor.setCard({ width, radius });
+    return [...out, r.clipPath.width].join();
+  });
+  check('a layer clipped to the card follows a new card size', shownClip === '1200,10,750', shownClip);
+
+  /* File names became card names with their letters knocked out. */
+  const shownNames = await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const { namesFromFiles } = await import('/js/core/fileNames.js');
+    const dataURL = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>')}`;
+    const out = [];
+    for (const filename of ["Dragon's Den.svg", 'Éowyn & Co.svg', 'Éowyn.svg', 'ドラゴン.svg', '<a|b>:?.svg', `${'ド'.repeat(130)}.svg`]) {
+      const res = await api.uploadAsset({ category: 'art', group: 'smoke-shown', filename, dataURL });
+      const file = res.path.split('/').pop();
+      const reached = (await fetch(api.fileURL(res.path))).ok && (await fetch(res.url)).ok;
+      out.push(`${file.length > 60 ? file.length : namesFromFiles([file])[0]}${reached ? '' : '!'}`);
+    }
+    return out;
+  });
+  check('an added file keeps its letters, whatever the alphabet',
+    shownNames.slice(0, 4).join('|') === "Dragon's Den|Éowyn & Co|Éowyn|ドラゴン" &&
+      !/[<>|:?!]/.test(shownNames[4]) && Number(shownNames[5]) > 60 && Number(shownNames[5]) <= 120, JSON.stringify(shownNames));
+
+  /* ---- see-through colours in Properties ---- */
+  await pagesFresh();
+  const alphaPick = (how) => page.evaluate((what) => {
+    const { editor } = window.TCGForge;
+    editor.objects().forEach((o) => { if (!window.__alphaRects?.includes(o)) o.visible = false; });
+    if (what === 'make') {
+      window.__alphaRects = [100, 400].map((left, i) => {
+        const r = editor.insert('rect');
+        r.set({ width: 200, height: 200, left, top: 300, fill: i ? '#0000ff' : '#ff0000', tcgName: `Alpha ${i}` });
+        r.setCoords();
+        return r;
+      });
+      editor.canvas.backgroundColor = '#ffffff';
+    }
+    editor.select(what === 'both' ? window.__alphaRects : window.__alphaRects[0]);
+  }, how);
+  const alphaFills = () => page.evaluate(() => window.__alphaRects.map((r) => r.fill).join(' '));
+  const alphaPixel = (x, y) => page.evaluate(async ([px, py]) => {
+    const img = new Image();
+    img.src = window.TCGForge.editor.toDataURL({ multiplier: 1 });
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    return [...g.getImageData(px, py, 1, 1).data].slice(0, 3);
+  }, [x, y]);
+  const alphaNear = (got, want) => got.every((v, i) => Math.abs(v - want[i]) <= 3);
+  const alphaWell = (id, value) => page.$eval(id, (n, v) => { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); }, value);
+
+  await alphaPick('make');
+  await page.fill('#pFillAlpha', '40', { timeout: 3000 }).catch(() => {});
+  const alphaFirst = await alphaFills();
+  const alphaSeen = await alphaPixel(200, 400);
+  await alphaPick('one');
+  await alphaWell('#pFill', '#00ff00');
+  const alphaRecoloured = await alphaFills();
+  await alphaPick('both');
+  await page.fill('#pFillAlpha', '', { timeout: 3000 }).catch(() => {});
+  const alphaBlank = await alphaFills();
+  await page.fill('#pFillAlpha', '70', { timeout: 3000 }).catch(() => {});
+  const alphaBoth = await alphaFills();
+  await page.fill('#pFillAlpha', '100', { timeout: 3000 }).catch(() => {});
+  const alphaSolid = await alphaFills();
+  check('a fill is made see-through in Properties, and keeps its colour and transparency apart',
+    alphaFirst === 'rgba(255,0,0,0.4) #0000ff' && alphaNear(alphaSeen, [255, 153, 153]) &&
+      alphaRecoloured === 'rgba(0,255,0,0.4) #0000ff' && alphaBlank === alphaRecoloured &&
+      alphaBoth === 'rgba(0,255,0,0.7) rgba(0,0,255,0.7)' && alphaSolid === '#00ff00 #0000ff',
+    JSON.stringify({ alphaFirst, alphaSeen, alphaRecoloured, alphaBlank, alphaBoth, alphaSolid }));
+
+  /* A plate turned into a fade, one end at a time, then back. */
+  await alphaPick('one');
+  await page.fill('#pFillAlpha', '50', { timeout: 3000 }).catch(() => {});
+  await page.click('#fillMode [data-mode="linear"]');
+  const alphaStops = () => page.evaluate(() => (window.__alphaRects[0].fill.colorStops || []).map((s) => s.color).join(' '));
+  const alphaFade = [await alphaStops()];
+  await page.fill('#gradAAlpha', '0', { timeout: 3000 }).catch(() => {});
+  await page.fill('#gradBAlpha', '80', { timeout: 3000 }).catch(() => {});
+  await alphaWell('#gradAngle', '0');
+  alphaFade.push(await alphaStops());
+  const alphaEnds = [await alphaPixel(103, 400), await alphaPixel(297, 400)];
+  await alphaPick('one');
+  await page.click('#fillMode [data-mode="solid"]');
+  alphaFade.push((await alphaFills()).split(' ')[0]);
+  check('each end of a gradient has its own transparency, and a fade turned solid can be seen',
+    alphaFade[0] === 'rgba(0,255,0,0.5) rgba(0,0,0,0.5)' && alphaFade[1] === 'rgba(0,255,0,0) rgba(0,0,0,0.8)' &&
+      alphaFade[2] === '#00ff00' && alphaNear(alphaEnds[0], [252, 252, 252]) && alphaEnds[1].every((v) => v < 60),
+    JSON.stringify({ alphaFade, alphaEnds }));
+  await page.locator('[data-sub="fill"]').scrollIntoViewIfNeeded();
+
+  /* Stroke and shadow, and all of it through a save and a card switch. */
+  await page.fill('#pFillAlpha', '30', { timeout: 3000 }).catch(() => {});
+  await page.fill('#pStrokeWidth', '10');
+  await page.fill('#pStrokeAlpha', '60', { timeout: 3000 }).catch(() => {});
+  await page.check('#shadowOn');
+  await page.fill('#shadowAlpha', '25', { timeout: 3000 }).catch(() => {});
+  await alphaWell('#shadowColor', '#102030');
+  const alphaKept = await page.evaluate(async () => {
+    try {
+      const p = await import('/js/core/project.js');
+      const cards = await import('/js/core/cards.js');
+      const { editor } = window.TCGForge;
+      const read = () => {
+        const o = editor.objects().find((x) => x.tcgName === 'Alpha 0');
+        return `${o.fill} ${o.stroke} ${o.shadow?.color}`;
+      };
+      const out = { set: read() };
+      await p.openProjectData(JSON.parse(JSON.stringify(await p.serializeProject({ embed: false }))));
+      await cards.addCard();
+      out.reopened = read();
+      editor.select(editor.objects().find((x) => x.tcgName === 'Alpha 0'));
+      out.panel = ['pFillAlpha', 'pStrokeAlpha', 'shadowAlpha'].map((id) => document.getElementById(id)?.value).join();
+      return out;
+    } catch (err) { return { error: err.message }; }
+  });
+  check('see-through strokes and shadows are set, saved and shown again',
+    alphaKept.set === 'rgba(0,255,0,0.3) rgba(0,0,0,0.6) rgba(16,32,48,0.25)' && alphaKept.reopened === alphaKept.set && alphaKept.panel === '30,60,25',
+    JSON.stringify(alphaKept));
+
+  /* A foil plate at 30 % is still foiled in full, as a layer at 30 % is. */
+  const alphaFoil = await page.evaluate(async () => {
+    const p = await import('/js/core/project.js');
+    const { editor } = window.TCGForge;
+    const plate = editor.objects().find((x) => x.tcgName === 'Alpha 0');
+    editor.objects().forEach((o) => { o.visible = o === plate; });
+    plate.set('tcgFinish', 'foil');
+    const before = `${plate.fill} ${plate.stroke}`;
+    const [mask] = await p.renderFinishMasks({ multiplier: 1 });
+    const img = new Image();
+    img.src = mask.dataURL;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    return { inside: g.getImageData(200, 400, 1, 1).data[0], outside: g.getImageData(600, 900, 1, 1).data[0], back: before === `${plate.fill} ${plate.stroke}` };
+  });
+  check('a see-through foil layer is foiled in full', alphaFoil.inside === 0 && alphaFoil.outside === 255 && alphaFoil.back, JSON.stringify(alphaFoil));
+
+  await page.evaluate(async () => {
+    const { api, state } = window.TCGForge;
+    for (const path of ['projects/smoke-shown.json', 'projects/smoke-shown.json.bak', 'projects/smoke-shown-embed.json', 'assets/art/smoke-shown']) {
+      await api.trash(path).catch(() => {});
+    }
+    await (await import('/js/core/assets.js')).assets.refresh();
+    state.setDirty(false);
+  });
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

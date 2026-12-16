@@ -115,7 +115,8 @@ percent-encoded.
   "group": "my-set", "data": "data:image/png;base64,…" }
 ```
 
-Copies a file into `assets/<category>[/<group>]`. Names are sanitised and
+Copies a file into `assets/<category>[/<group>]`. Names are sanitised (letters
+and digits of any alphabet, spaces and `._-()'&` are kept) and
 de-duplicated (`fire-2.png`; a name that is all extension, like `.png`, becomes
 `untitled.png`), and the payload is capped at 64 MB. A `group` (and an
 export's `folder`) is sanitised the same way but keeps no extension, so a

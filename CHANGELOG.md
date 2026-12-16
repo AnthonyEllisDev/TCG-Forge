@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.34.0 — see-through colours
+
+- **Every colour in Properties has its own opacity.** A percent box beside the
+  fill, both ends of a gradient, the stroke and the shadow: a rules plate the
+  art shows through under solid words and a solid border, a fade into the
+  artwork, a softer shadow. The *Opacity* slider still fades the whole layer.
+  See [`docs/LAYOUT.md`](docs/LAYOUT.md#see-through-colours).
+
+### Changed
+
+- Choosing a new colour for a see-through fill, stroke or shadow keeps it as
+  see-through as it was.
+- Files added to the library keep letters of every alphabet, and `'` and `&`,
+  in their names. `Éowyn.png` was stored as `_owyn.png`, and *Pictures…* named
+  its card *owyn*.
+- A group takes the place of its topmost layer in the stack, and ungrouping
+  puts the layers back where the group was; both used to lift them over
+  everything else.
+
+### Fixed
+
+- **Saving during a card switch could write one card over another.** With a
+  picture still loading, a save started just after a switch stored the card
+  being left as the one being shown.
+- **New, Open or a template during a save took over the old project's file**,
+  so the next save replaced it. A save that was still embedding pictures was
+  also written under the new project's name, size and fields.
+- **Changes made while a card's picture was loading were marked as saved**, so
+  nothing asked before they were lost. Words or a field slot typed in
+  Properties at that moment are refused, as Card Fields does, rather than
+  dropped.
+- **Duplicate** pressed while a card's picture was loading copied the card
+  without it.
+- **A long drag of several layers stopped following the mouse** when the copy
+  of unsaved work was written, and restoring a kept copy could leave it with
+  no copy on disk.
+- **A copy of a card's artwork vanished when moved away from its window.** It
+  is now a picture of its own, cropped to the part that showed.
+- *Align* after moving several layers with the arrow keys put them back where
+  they had been.
+- An outline on a card's artwork pushed it off-centre and counted as framing.
+- *Clip to card* follows a new card size, and ungrouping a group that one card
+  had moved no longer moves its layers on every card.
+
 ## 0.33.0 — cards from a folder of pictures
 
 - **Cards from pictures.** **Pictures…** in the card strip makes a card for

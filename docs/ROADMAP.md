@@ -118,6 +118,9 @@ it.
 - **Cards from a folder of pictures** (0.33.0) — a card for each ticked
   picture, named after its file, from the library or straight from disk. See
   [`CARDS.md`](CARDS.md#cards-from-a-folder-of-pictures).
+- **See-through colours** (0.34.0) — an opacity for each fill, gradient end,
+  stroke and shadow colour, apart from the layer's own. See
+  [`LAYOUT.md`](LAYOUT.md#see-through-colours).
 
 ## Next
 

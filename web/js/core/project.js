@@ -12,7 +12,7 @@ import { forEachImageJSON, standInForMissingArt, toLayoutJSON } from './objects.
 import { bleedPixels, mirrorBleed } from './bleed.js';
 import { maskFileName, toMask } from './finish.js';
 import { cardForFile, cleanGuides, noGuides } from './guides.js';
-import { loadCards, resetCards, serializeCards, settled, slotKinds } from './cards.js';
+import { isSettled, loadCards, resetCards, serializeCards, settled, slotKinds } from './cards.js';
 import { downloadText, downloadURL, slugify } from '../util/dom.js';
 
 export const PROJECT_FORMAT = 'tcgforge.project';
@@ -29,11 +29,9 @@ export async function serializeProject({ embed = state.settings.embedImages, onl
   // Taken in the same tick as the canvas: embedding awaits every picture, and
   // a card switch that starts meanwhile would move the active card under it.
   const { cards, activeCard } = serializeCards({ onlyActive });
-  if (embed) await embedImageSources(canvas);
-  else dereferenceImages(canvas);
-  if (embed) await embedCardImages(cards);
-
-  return {
+  // And so is everything else: New or Open pressed while pictures embed would
+  // put the next project's name and size on this one's layers.
+  const project = {
     format: PROJECT_FORMAT,
     version: PROJECT_VERSION,
     name: state.project.name,
@@ -49,6 +47,14 @@ export async function serializeProject({ embed = state.settings.embedImages, onl
       modified: new Date().toISOString(),
     },
   };
+  if (embed) {
+    const imageSlots = [...slotKinds()].filter(([, kind]) => kind === 'image').map(([slot]) => slot);
+    await embedImageSources(canvas);
+    await embedCardImages(cards, imageSlots);
+  } else {
+    dereferenceImages(canvas);
+  }
+  return project;
 }
 
 /** Replace base64 image data with the workspace path it came from. */
@@ -80,8 +86,7 @@ async function embedImageSources(canvasJSON) {
 }
 
 /** The same for the artwork the other cards name, which is not on the canvas. */
-async function embedCardImages(cards) {
-  const imageSlots = [...slotKinds()].filter(([, kind]) => kind === 'image').map(([slot]) => slot);
+async function embedCardImages(cards, imageSlots) {
   for (const card of cards) {
     for (const slot of imageSlots) {
       const value = card.values[slot];
@@ -116,7 +121,7 @@ export async function applyProject(data) {
   // Same window as for templates: a switch that lands after the load would
   // paint the outgoing card over the project just opened.
   await history.settled();
-  await settled();
+  while (!isSettled()) await settled();
   return editor.replaceCard(() => loadProject(data));
 }
 
@@ -127,6 +132,7 @@ async function loadProject(data) {
   state.project.name = data.name || state.project.name;
   state.project.templateId = data.templateId || data.id || null;
   state.project.fields = data.fields || [];
+  state.project.opened = {};
 
   const canvasJSON = data.canvas || { objects: [], background: state.card.background };
   restoreImagePaths(canvasJSON);
@@ -181,26 +187,31 @@ export async function saveProject({ path = state.project.path, name } = {}) {
   if (name) state.project.name = name;
   // A card switch still filling the canvas would be read as the card it is
   // switching to, over that card's own record. Let it land first.
-  await settled();
+  while (!isSettled()) await settled();
   // Serialising and writing both await, and the editor stays live meanwhile.
   // An edit made in that window is not in the file, so it must not be marked
   // saved — or New and Open would throw it away without asking.
   const revision = state.revision;
-  const data = await serializeProject();
+  // New, Open or a template picked in that window puts another project on
+  // screen. This save is still the old one's: it must not hand its file to
+  // the new one, whose next save would then replace it.
+  const { opened } = state.project;
   const target = path || projectTarget();
+  const data = await serializeProject();
+  const same = () => state.project.opened === opened;
   const settle = () => {
-    if (state.revision === revision) state.setDirty(false);
+    if (same() && state.revision === revision) state.setDirty(false);
   };
 
   if (api.online) {
     await api.writeJSON(target, data, { backup: true });
-    state.project.path = target;
+    if (same()) state.project.path = target;
     settle();
     bus.emit(EVT.PROJECT, state.project);
     return { path: target, saved: 'workspace' };
   }
 
-  downloadText(JSON.stringify(data, null, 2), `${slugify(state.project.name, 'card')}.json`);
+  downloadText(JSON.stringify(data, null, 2), `${slugify(data.name, 'card')}.json`);
   settle();
   return { path: null, saved: 'download' };
 }
@@ -226,7 +237,7 @@ export async function newProject({ width, height, dpi, radius, background, prese
   // A card switch still drawing would finish into the blank card: the last
   // project's art on it, marked saved.
   await history.settled();
-  await settled();
+  while (!isSettled()) await settled();
   Object.assign(state.card, {
     width: width ?? state.card.width,
     height: height ?? state.card.height,
@@ -238,6 +249,7 @@ export async function newProject({ width, height, dpi, radius, background, prese
   });
   state.project.name = 'Untitled Card';
   state.project.path = null;
+  state.project.opened = {};
   state.project.templateId = null;
   state.project.fields = [];
 
@@ -353,7 +365,7 @@ export async function exportImage({
   finishMasks = false,
 } = {}) {
   // Mid-switch the canvas still shows the card being left.
-  await settled();
+  while (!isSettled()) await settled();
   const dataURL = await renderCard({ multiplier, format, transparent, bleedMm });
   const masks = finishMasks ? await renderFinishMasks({ multiplier, bleedMm }) : [];
   const ext = format === 'jpeg' ? 'jpg' : format;

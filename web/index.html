@@ -375,14 +375,17 @@
               </div>
               <div id="fillSolid">
                 <div class="color-row">
-                  <input type="color" id="pFill" value="#ffffff">
-                  <input type="text" id="pFillHex" class="hex" value="#ffffff" spellcheck="false">
+                  <input type="color" id="pFill" value="#ffffff" aria-label="Fill colour">
+                  <input type="text" id="pFillHex" class="hex" value="#ffffff" spellcheck="false" aria-label="Fill colour, hex">
+                  <label class="alpha" title="How solid the colour is: 100% hides what is behind it, 0% is clear"><input type="number" id="pFillAlpha" min="0" max="100" step="5" value="100" aria-label="Fill colour opacity, percent">%</label>
                 </div>
               </div>
               <div id="fillGradient" hidden>
                 <div class="color-row">
-                  <input type="color" id="gradA" value="#3b82f6">
-                  <input type="color" id="gradB" value="#0b1020">
+                  <input type="color" id="gradA" value="#3b82f6" aria-label="Gradient start colour">
+                  <label class="alpha" title="How solid the colour is: 100% hides what is behind it, 0% is clear"><input type="number" id="gradAAlpha" min="0" max="100" step="5" value="100" aria-label="Gradient start opacity, percent">%</label>
+                  <input type="color" id="gradB" value="#0b1020" aria-label="Gradient end colour">
+                  <label class="alpha" title="How solid the colour is: 100% hides what is behind it, 0% is clear"><input type="number" id="gradBAlpha" min="0" max="100" step="5" value="100" aria-label="Gradient end opacity, percent">%</label>
                 </div>
                 <label class="field slider"><span>Angle <b id="gradAngleVal">90°</b></span>
                   <input type="range" id="gradAngle" min="0" max="360" step="1" value="90"></label>
@@ -393,9 +396,10 @@
             <div class="subgroup" data-sub="stroke">
               <h3>Stroke</h3>
               <div class="color-row">
-                <input type="color" id="pStroke" value="#000000">
-                <input type="text" id="pStrokeHex" class="hex" value="#000000" spellcheck="false">
-                <input type="number" id="pStrokeWidth" min="0" max="80" step="0.5" value="0" title="Stroke width">
+                <input type="color" id="pStroke" value="#000000" aria-label="Stroke colour">
+                <input type="text" id="pStrokeHex" class="hex" value="#000000" spellcheck="false" aria-label="Stroke colour, hex">
+                <label class="alpha" title="How solid the colour is: 100% hides what is behind it, 0% is clear"><input type="number" id="pStrokeAlpha" min="0" max="100" step="5" value="100" aria-label="Stroke colour opacity, percent">%</label>
+                <input type="number" id="pStrokeWidth" min="0" max="80" step="0.5" value="0" title="Stroke width" aria-label="Stroke width, pixels">
               </div>
               <div class="field-row">
                 <label class="field"><span>Style</span>
@@ -417,8 +421,9 @@
               <label class="check"><input type="checkbox" id="shadowOn"> Enable</label>
               <div id="shadowControls" class="stack" hidden>
                 <div class="color-row">
-                  <input type="color" id="shadowColor" value="#000000">
-                  <input type="text" id="shadowHex" class="hex" value="#000000" spellcheck="false">
+                  <input type="color" id="shadowColor" value="#000000" aria-label="Shadow colour">
+                  <input type="text" id="shadowHex" class="hex" value="#000000" spellcheck="false" aria-label="Shadow colour, hex">
+                  <label class="alpha" title="How solid the colour is: 100% hides what is behind it, 0% is clear"><input type="number" id="shadowAlpha" min="0" max="100" step="5" value="100" aria-label="Shadow colour opacity, percent">%</label>
                 </div>
                 <label class="field slider"><span>Blur <b id="shadowBlurVal">12</b></span>
                   <input type="range" id="shadowBlur" min="0" max="120" step="1" value="12"></label>

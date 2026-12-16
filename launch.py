@@ -32,6 +32,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import webbrowser
 from datetime import datetime, timezone
 from http.server import HTTPServer, SimpleHTTPRequestHandler
@@ -39,7 +40,7 @@ from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
 APP_NAME = "TCG Forge"
-APP_VERSION = "0.33.0"
+APP_VERSION = "0.34.0"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(ROOT, "web")
@@ -123,8 +124,11 @@ def slugify(value: str, fallback: str = "untitled") -> str:
 
 
 def safe_filename(name: str, folder: bool = False) -> str:
-    name = os.path.basename(name or "").strip()
-    name = re.sub(r"[^A-Za-z0-9._ \-()]", "_", name)
+    name = unicodedata.normalize("NFC", os.path.basename(name or "").strip())
+    # Letters, marks and digits of any script: a picture's file name becomes
+    # its card's name, and "Éowyn" came back as "_owyn".
+    name = "".join(c if c in "._ -()'&" or unicodedata.category(c)[0] in "LMN"
+                   else "_" for c in name)
     bare = name.lstrip(".")
     if not folder and bare != name and bare and "." not in bare:
         # ".png" or "..png" is all extension; stripping the dots alone left
@@ -137,7 +141,11 @@ def safe_filename(name: str, folder: bool = False) -> str:
     stem, ext = os.path.splitext(name)
     if len(ext) > 16:
         stem, ext = name, ""
-    return stem[: 120 - len(ext)] + ext
+    stem = stem[: 120 - len(ext)]
+    # Most file systems count bytes, up to 255, and unique_path() may add a few.
+    while len((stem + ext).encode("utf-8")) > 240:
+        stem = stem[:-1]
+    return stem + ext
 
 
 def unique_path(directory: str, filename: str) -> str:
@@ -505,7 +513,7 @@ class ForgeHandler(SimpleHTTPRequestHandler):
             with open(dest, "wb") as fh:
                 fh.write(data)
             r = rel_path(dest)
-            return self._send_json({"ok": True, "path": r, "url": "/files/" + r,
+            return self._send_json({"ok": True, "path": r, "url": "/files/" + quote(r),
                                     "category": category})
 
         if route == "export":
@@ -522,7 +530,7 @@ class ForgeHandler(SimpleHTTPRequestHandler):
             with open(dest, "wb") as fh:
                 fh.write(data)
             r = rel_path(dest)
-            return self._send_json({"ok": True, "path": r, "url": "/files/" + r,
+            return self._send_json({"ok": True, "path": r, "url": "/files/" + quote(r),
                                     "absolute": os.path.abspath(dest)})
 
         if route == "mkdir":

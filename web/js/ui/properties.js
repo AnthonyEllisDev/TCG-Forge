@@ -23,17 +23,20 @@ import {
   placeArt,
   renameSlot,
   setOverride,
+  settled,
 } from '../core/cards.js';
 import { toast } from './dialogs.js';
 import { openFinishPreview } from './finishPreview.js';
 import { FINISHES, cleanFinish, finishLabel } from '../core/finish.js';
 import { expandTyped } from './iconPalette.js';
 import {
+  alphaOf,
   applyCrop,
   applyFilters,
   cropValues,
   editGradient,
   editShadow,
+  editSolidFill,
   fillColors,
   fillMode,
   filterValues,
@@ -45,6 +48,7 @@ import {
   setStroke,
   shadowValues,
   strokeStyleOf,
+  withAlpha,
 } from '../core/effects.js';
 
 let syncing = false;
@@ -112,6 +116,30 @@ function setText(id, value) {
 
 function toggleBtn(id, active) {
   el(id)?.classList.toggle('on', !!active);
+}
+
+/* How solid a colour is has a box of its own beside it, in percent; a colour
+   well cannot show it. */
+
+/** Show `alpha` (0 to 1) in a percent box. */
+const showAlpha = (id, alpha) => setVal(id, Math.round(alpha * 100));
+
+/** A percent box as 0 to 1; null while it is empty, half-way through a retype. */
+function readAlpha(id) {
+  const value = el(id).value.trim();
+  return value === '' || !Number.isFinite(Number(value)) ? null : clamp(Number(value), 0, 100) / 100;
+}
+
+/** The colour a well and its percent box describe together. */
+const panelColour = (id, alphaId) => withAlpha(el(id).value, readAlpha(alphaId) ?? 1);
+
+function bindAlpha(id, change) {
+  bindInput(id, () => {
+    const alpha = readAlpha(id);
+    if (alpha !== null) change(alpha);
+  });
+  // What is left in the box when typing ends is what the layer has.
+  bindInput(id, (n) => { n.value = String(Math.round((readAlpha(id) ?? 1) * 100)); sync(); }, 'change');
 }
 
 /* ------------------------------------------------------------ transform -- */
@@ -268,6 +296,13 @@ function refit(obj) {
 
 /* ----------------------------------------------------------------- fill -- */
 
+const panelGradient = (type) => ({
+  type,
+  from: panelColour('gradA', 'gradAAlpha'),
+  to: panelColour('gradB', 'gradBAlpha'),
+  angle: num(el('gradAngle').value),
+});
+
 function bindFill() {
   for (const btn of $$('#fillMode .seg-btn')) {
     on(btn, 'click', () => {
@@ -275,52 +310,43 @@ function bindFill() {
       $$('#fillMode .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
       el('fillSolid').hidden = mode !== 'solid';
       el('fillGradient').hidden = mode !== 'linear' && mode !== 'radial';
+      // A fade that starts clear would leave a plain fill nobody can see.
+      if (mode === 'solid' && readAlpha('pFillAlpha') === 0) setVal('pFillAlpha', 100);
       apply((o) => {
-        // Already filled this way: the colour box cannot show a see-through
-        // colour, so writing it back would make the fill solid.
+        // Already filled this way; several layers may each have their own.
         if (fillMode(o) === mode) return;
         if (mode === 'none') setSolidFill(o, '');
-        else if (mode === 'solid') setSolidFill(o, el('pFill').value);
-        else if (!editGradient(o, { type: mode })) {
-          setGradientFill(o, {
-            type: mode,
-            from: el('gradA').value,
-            to: el('gradB').value,
-            angle: num(el('gradAngle').value),
-          });
-        }
+        else if (mode === 'solid') setSolidFill(o, panelColour('pFill', 'pFillAlpha'));
+        else if (!editGradient(o, { type: mode })) setGradientFill(o, panelGradient(mode));
       });
     });
   }
 
   bindInput('pFill', (n) => {
     setVal('pFillHex', n.value);
-    apply((o) => setSolidFill(o, n.value));
+    apply((o) => editSolidFill(o, { color: n.value }));
   });
   bindInput('pFillHex', (n) => {
     if (!isHex(n.value)) return;
     setVal('pFill', toHex(n.value));
-    apply((o) => setSolidFill(o, n.value));
+    apply((o) => editSolidFill(o, { color: toHex(n.value) }));
   });
+  bindAlpha('pFillAlpha', (alpha) => apply((o) => editSolidFill(o, { alpha })));
 
-  // Only what was touched is sent: the panel shows two colours and an angle,
+  // Only what was touched is sent: the panel shows the two ends and an angle,
   // and the gradient may hold more than that.
   const gradientUpdate = (change) => {
     const mode = $('#fillMode .seg-btn.active')?.dataset.mode || 'linear';
     if (mode !== 'linear' && mode !== 'radial') return;
     setText('gradAngleVal', `${el('gradAngle').value}°`);
     apply((o) => {
-      if (editGradient(o, change)) return;
-      setGradientFill(o, {
-        type: mode,
-        from: el('gradA').value,
-        to: el('gradB').value,
-        angle: num(el('gradAngle').value),
-      });
+      if (!editGradient(o, change)) setGradientFill(o, panelGradient(mode));
     });
   };
   bindInput('gradA', (n) => gradientUpdate({ from: n.value }));
   bindInput('gradB', (n) => gradientUpdate({ to: n.value }));
+  bindAlpha('gradAAlpha', (fromAlpha) => gradientUpdate({ fromAlpha }));
+  bindAlpha('gradBAlpha', (toAlpha) => gradientUpdate({ toAlpha }));
   bindInput('gradAngle', (n) => gradientUpdate({ angle: num(n.value) }));
 }
 
@@ -331,7 +357,9 @@ function bindStroke() {
   // colour and dashes along with a new width. A layer with no outline yet
   // needs the colour too, to have one at all.
   const update = (change) =>
-    apply((o) => setStroke(o, o.stroke ? change : { color: el('pStroke').value, ...change }));
+    apply((o) => setStroke(o, o.stroke
+      ? change
+      : { color: el('pStroke').value, alpha: readAlpha('pStrokeAlpha') ?? 1, ...change }));
 
   bindInput('pStroke', (n) => {
     setVal('pStrokeHex', n.value);
@@ -342,6 +370,7 @@ function bindStroke() {
     setVal('pStroke', toHex(n.value));
     update({ color: toHex(n.value) });
   });
+  bindAlpha('pStrokeAlpha', (alpha) => update({ alpha }));
   bindInput('pStrokeWidth', (n) => update({ width: num(n.value) }));
   bindInput('pStrokeStyle', (n) => update({ style: n.value }), 'change');
   bindInput('pPaintFirst', (n) => apply((o) => o.set('paintFirst', n.checked ? 'stroke' : 'fill')), 'change');
@@ -365,7 +394,7 @@ function bindShadow() {
       if (on_ && editShadow(o, change)) return;
       setShadow(o, {
         on: on_,
-        color: el('shadowColor').value,
+        color: panelColour('shadowColor', 'shadowAlpha'),
         blur: num(el('shadowBlur').value),
         x: num(el('shadowX').value),
         y: num(el('shadowY').value),
@@ -383,6 +412,7 @@ function bindShadow() {
     setVal('shadowColor', toHex(n.value));
     update({ color: toHex(n.value) });
   });
+  bindAlpha('shadowAlpha', (alpha) => update({ alpha }));
   bindInput('shadowBlur', (n) => {
     setText('shadowBlurVal', n.value);
     update({ blur: num(n.value) });
@@ -396,6 +426,7 @@ function bindShadow() {
     setChecked('shadowOn', true);
     setVal('shadowColor', colour);
     setVal('shadowHex', colour);
+    setVal('shadowAlpha', 100);
     setVal('shadowBlur', 34);
     setVal('shadowX', 0);
     setVal('shadowY', 0);
@@ -407,7 +438,23 @@ function bindShadow() {
 
 /* ----------------------------------------------------------------- text -- */
 
+/*
+ * A card switch is about to write the words of every field, and a slot's name
+ * is what the other cards' words are kept under. Typed while the incoming card
+ * is being drawn, words landed on neither card and a new name left the others
+ * behind; so for that moment the box refuses, as Card Fields does.
+ */
+function refuseMidSwitch(id, held) {
+  on(el(id), 'beforeinput', (e) => {
+    if (!isSwitching() || !held(selection()[0])) return;
+    e.preventDefault();
+    settled().then(sync);
+  });
+}
+
 function bindText() {
+  refuseMidSwitch('pText', (obj) => !!obj?.tcgSlot);
+  refuseMidSwitch('pSlot', () => true);
   bindInput('pText', (n, e) => {
     expandTyped(n, e);
     apply((o) => {
@@ -861,14 +908,18 @@ export function sync() {
     const colors = fillColors(obj);
     setVal('pFill', colors.a);
     setVal('pFillHex', colors.a);
+    showAlpha('pFillAlpha', colors.alphaA);
     setVal('gradA', colors.a);
     setVal('gradB', colors.b);
+    showAlpha('gradAAlpha', colors.alphaA);
+    showAlpha('gradBAlpha', colors.alphaB);
     setVal('gradAngle', colors.angle);
     setText('gradAngleVal', `${colors.angle}°`);
 
     /* stroke */
     setVal('pStroke', toHex(obj.stroke, '#000000'));
     setVal('pStrokeHex', toHex(obj.stroke, '#000000'));
+    showAlpha('pStrokeAlpha', alphaOf(obj.stroke));
     setVal('pStrokeWidth', obj.strokeWidth ?? 0);
     setVal('pStrokeStyle', strokeStyleOf(obj));
     setChecked('pPaintFirst', obj.paintFirst === 'stroke');
@@ -882,6 +933,7 @@ export function sync() {
     el('shadowControls').hidden = !shadow.on;
     setVal('shadowColor', shadow.color);
     setVal('shadowHex', shadow.color);
+    showAlpha('shadowAlpha', shadow.alpha);
     setVal('shadowBlur', shadow.blur);
     setText('shadowBlurVal', String(Math.round(shadow.blur)));
     setVal('shadowX', shadow.x);

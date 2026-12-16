@@ -197,6 +197,11 @@ Fabric serialises its own properties. TCG Forge adds a small set, listed in
 > can be stored on a `Gradient` — `effects.js` reads a gradient's angle back out
 > of its coordinates instead of keeping a copy.
 
+A colour's transparency lives in the colour string itself (`rgba(…)`, hex when
+solid): `effects.alphaOf()` and `withAlpha()` read and write it, and the
+setters (`editSolidFill`, `editGradient`, `setStroke`, `editShadow`) take a
+colour and an alpha separately and keep whichever was not given.
+
 ### Rendering and coordinates
 
 Objects are positioned in **card coordinates** (0,0 to width,height at the
@@ -496,7 +501,9 @@ Switching cards is `applyRow()` from the batch renderer pointed at the project:
 the card on screen is read back out of its slots, then every slot is written
 from the next card. For the moment a switch is loading, the canvas is neither
 card, so `syncActive()` does not read it and `saveProject()` waits for the
-switch to finish (`cards.settled()`). *Every* slot, so a value one card lacks is emptied rather
+switch to finish. Everything waiting on `cards.settled()` wakes together, and
+the first may start another switch, so whatever goes on to touch the canvas
+asks again: `while (!isSettled()) await settled();`. *Every* slot, so a value one card lacks is emptied rather
 than left over from the previous card; an art slot with no art of its own goes
 back to the layer the art replaced, which placed art carries as
 `tcgPlaceholder`. The canvas is the truth for the card on screen: its record in
@@ -570,6 +577,23 @@ picture finds it; the box's own opacity or shadow stays the box's.
 it both ways (so `tcgPlaceholder` no longer carries them).
 `standInForMissingArt()` does the same on JSON. Framing is not part of the
 look: that is the card's.
+
+**Showing a card is not an edit** (0.34.0). `applyRow(…, {shown: true})` — the
+card switch's way in — has the field setters write through
+`editor.asShown()`, in which `touch()` does everything but mark the project
+edited. The flag used to be saved and put back round the whole switch, which
+also took back whatever the user did to the layout while a picture loaded.
+
+**A save belongs to the project it began with** (0.34.0).
+`state.project.opened` is a new object each time New, Open or a template takes
+the canvas. `saveProject()` sets the path and clears the dirty flag only if it
+is still the one it saw, and `serializeProject()` reads everything it needs
+before it waits for the first picture to embed.
+
+**A copy of slot art is loose art** (0.34.0). `duplicate()` and `paste()` crop
+the clone to the window (`effects.cropToBox()`) and drop `tcgArtBox`,
+`tcgPlaceholder` and the window's clip, which is fixed to the card and would
+stay behind when the copy moved.
 
 **Cards from pictures are rows** (0.33.0). `cards.addPictureCards()` turns
 `[{picture, file}]` into rows for `addRows()`, with names from

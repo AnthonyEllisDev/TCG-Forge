@@ -80,6 +80,28 @@ pips 6 px apart, stat icons butted together — type the gap into
 
 The gap is remembered between sessions. Each press is one undo step.
 
+## See-through colours
+
+*Properties → Opacity* fades a whole layer: its fill, its border and, for a
+text layer, its words. The percent box beside each colour fades that colour
+alone — 100 % hides what is behind it, 0 % is clear:
+
+| Colour | Good for |
+| --- | --- |
+| **Fill** | a rules plate the artwork shows through, with a solid border |
+| **Gradient**, one box per end | a fade from the plate into the artwork: 0 % at one end |
+| **Stroke** | a soft edge round a badge or a title |
+| **Shadow** | a lighter shadow without making it wider |
+
+A colour and its opacity are kept apart: choosing another colour keeps the
+opacity, and with several layers selected, a new opacity leaves each its own
+colour. A gradient with more than two stops keeps the ones in between as they
+are. Turning a gradient that starts clear into a plain fill makes it solid, or
+there would be nothing to see.
+
+In the file a see-through colour is written `rgba(255,255,255,0.45)`, a solid
+one as hex.
+
 ## Rulers and guides
 
 Rulers run along the top and left of the work area, measuring the card in

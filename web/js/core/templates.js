@@ -25,7 +25,7 @@ import {
 import { applyFilters, fitImage } from './effects.js';
 import { expandIcons } from './icons.js';
 import { cardForFile, cleanGuides } from './guides.js';
-import { resetCards, settled } from './cards.js';
+import { isSettled, resetCards, settled } from './cards.js';
 import { slugify } from '../util/dom.js';
 
 export const TEMPLATE_FORMAT = 'tcgforge.template';
@@ -47,7 +47,7 @@ export async function applyTemplate(data, { keepName = false } = {}) {
   // the template's layout — and put the dirty flag back as it found it, so the
   // stray words looked saved.
   await history.settled();
-  await settled();
+  while (!isSettled()) await settled();
   return editor.replaceCard(() => loadTemplate(data, { keepName }));
 }
 
@@ -62,6 +62,7 @@ async function loadTemplate(data, { keepName }) {
   // this layout straight over it — under a name the top bar has already
   // replaced, so there is nothing on screen to suggest what is about to go.
   state.project.path = null;
+  state.project.opened = {};
   // One card, whatever the project had: the card list is rebuilt from the
   // canvas the first time anything asks for it.
   state.project.cards = null;
@@ -142,7 +143,11 @@ export function fieldValue(slot) {
   return obj.text ?? '';
 }
 
-export function setFieldText(slot, value) {
+/*
+ * `shown` on the three setters below: the value is a card of the project being
+ * put on screen, not a change to it, so the project is not marked edited.
+ */
+export function setFieldText(slot, value, { shown = false } = {}) {
   const objs = editor.findBySlot(slot);
   if (!objs.length) return false;
   for (const obj of objs) {
@@ -154,7 +159,8 @@ export function setFieldText(slot, value) {
     if (obj.tcgAutoFit) editor.autoFitText(obj);
   }
   editor.canvas.requestRenderAll();
-  editor.touch();
+  if (shown) editor.asShown(() => editor.touch());
+  else editor.touch();
   return true;
 }
 
@@ -218,7 +224,7 @@ function applyPictureLook(img, look) {
  * the layout. Only the picture changes: its effects, condition and finish are
  * the layout's, and pass from the layer it replaces.
  */
-export async function setFieldImage(slot, url, { assetPath = null } = {}) {
+export async function setFieldImage(slot, url, { assetPath = null, shown = false } = {}) {
   const targets = editor.findBySlot(slot);
   const target = targets[0];
   const canvas = editor.canvas;
@@ -259,13 +265,17 @@ export async function setFieldImage(slot, url, { assetPath = null } = {}) {
   }
   // After the look: an outline is part of the size that is fitted.
   fitImage(img, box, 'cover');
-  const index = current ? canvas.getObjects().indexOf(current) : canvas.getObjects().length;
-  if (current) canvas.remove(current);
-  canvas.add(img);
-  canvas.moveObjectTo(img, Math.max(0, index));
-  canvas.setActiveObject(img);
-  canvas.requestRenderAll();
-  editor.touch();
+  const place = () => {
+    const index = current ? canvas.getObjects().indexOf(current) : canvas.getObjects().length;
+    if (current) canvas.remove(current);
+    canvas.add(img);
+    canvas.moveObjectTo(img, Math.max(0, index));
+    canvas.setActiveObject(img);
+    canvas.requestRenderAll();
+    editor.touch();
+  };
+  if (shown) editor.asShown(place);
+  else place();
   bus.emit(EVT.OBJECTS, editor.objects());
   return img;
 }
@@ -277,7 +287,7 @@ export async function setFieldImage(slot, url, { assetPath = null } = {}) {
  * did not has only its window to go on, so it gets a plain art box there.
  * Returns false when there is nothing placed to take out.
  */
-export async function clearFieldImage(slot) {
+export async function clearFieldImage(slot, { shown = false } = {}) {
   const target = editor.findBySlot(slot)[0];
   if (!isPlacedArt(target)) return false;
 
@@ -305,13 +315,17 @@ export async function clearFieldImage(slot) {
   if (target.tcgFinish) layer.set('tcgFinish', target.tcgFinish);
 
   const canvas = editor.canvas;
-  const index = canvas.getObjects().indexOf(target);
-  if (canvas.getActiveObject() === target) canvas.discardActiveObject();
-  canvas.remove(target);
-  canvas.add(layer);
-  canvas.moveObjectTo(layer, Math.max(0, index));
-  canvas.requestRenderAll();
-  editor.touch();
+  const replace = () => {
+    const index = canvas.getObjects().indexOf(target);
+    if (canvas.getActiveObject() === target) canvas.discardActiveObject();
+    canvas.remove(target);
+    canvas.add(layer);
+    canvas.moveObjectTo(layer, Math.max(0, index));
+    canvas.requestRenderAll();
+    editor.touch();
+  };
+  if (shown) editor.asShown(replace);
+  else replace();
   return true;
 }
 

@@ -11,7 +11,7 @@ import { collapseIcons, expandIcons } from './icons.js';
 import { arcGeometry, cleanArc, textHeightOf } from './arc.js';
 import { plainText } from './markup.js';
 import { FINISHES, cleanFinish } from './finish.js';
-import { refitGradient } from './effects.js';
+import { alphaOf, cropToBox, refitGradient, withAlpha } from './effects.js';
 import { AXES, MAX_GUIDES, cleanGuides, guideAt, noGuides } from './guides.js';
 import {
   CUSTOM_PROPS,
@@ -38,6 +38,8 @@ class Editor {
     this.clipboard = null;
     this.suspendEvents = false;
     this.exporting = false;
+    // A card of the project is being written into the slots (see asShown()).
+    this.showing = false;
     // Where the card on the canvas sits in its set, while a run says so; null
     // means "the project's own card list" (see cardNumber()).
     this.numberContext = null;
@@ -201,6 +203,7 @@ class Editor {
     this.canvas.setDimensions({ width, height });
     this.canvas.backgroundColor = background || '';
     this.applyCardClip();
+    this.refitCardClips();
     this.applyZoom();
     this.canvas.requestRenderAll();
     bus.emit(EVT.CARD, state.card);
@@ -222,6 +225,19 @@ class Editor {
       rx: radius,
       ry: radius,
     });
+  }
+
+  /** Layers clipped to the card follow its new outline (templates.setCardClip). */
+  refitCardClips(objects = this.objects()) {
+    const { width, height, radius } = state.card;
+    for (const obj of objects) {
+      if (obj.clipPath?.tcgCardClip) {
+        obj.clipPath.set({ width, height, rx: radius, ry: radius });
+        obj.clipPath.setCoords();
+        obj.dirty = true;
+      }
+      if (obj.type === 'group') this.refitCardClips(obj.getObjects());
+    }
   }
 
   /* ------------------------------------------------------------------ zoom */
@@ -680,9 +696,10 @@ class Editor {
     const clones = [];
     for (const obj of objs) {
       const clone = await obj.clone(CUSTOM_PROPS);
+      loosenArt(clone);
       clone.set({
-        left: (obj.left || 0) + 24,
-        top: (obj.top || 0) + 24,
+        left: (clone.left || 0) + 24,
+        top: (clone.top || 0) + 24,
         tcgId: undefined,
         tcgSlot: undefined,
         // A copy is a new layer of the layout, as it looks now — not a
@@ -731,6 +748,7 @@ class Editor {
       // A pasted layer is a new layer, not a second home for the slot: two
       // layers in one slot meant the copy kept the first card's art or words
       // on every card.
+      loosenArt(clone);
       clone.set({
         left: (clone.left || 0) + 28,
         top: (clone.top || 0) + 28,
@@ -807,23 +825,34 @@ class Editor {
     if (!active) return true;
 
     if (active.type === 'group') {
-      const items = active.removeAll ? active.removeAll() : active.getObjects();
+      // The layers are the layout's again, so a move this card made to the
+      // group for itself must not become every card's.
+      revertToLayout(active);
+      const at = this.objects().indexOf(active);
+      const items = active.getObjects().slice();
+      active.removeAll();
       this.canvas.remove(active);
-      items.forEach((o) => {
+      items.forEach((o, i) => {
         styleObject(o);
         this.canvas.add(o);
+        // Where the group was in the stack, not on top of everything.
+        this.canvas.moveObjectTo(o, at + i);
       });
       this.select(items);
     } else if (this.selection().length > 1) {
-      const items = this.selection().slice();
+      // In stacking order, whatever order they were picked in.
+      const items = this.objects().filter((o) => this.selection().includes(o));
       if (items.some((o) => o.tcgSlot || o.tcgShowIf || numberingOf(o) || o.tcgFinish)) return false;
       this.canvas.discardActiveObject();
       // A group is part of the layout, so a change the card on screen made to
       // one of its members for itself cannot come along into it.
       items.forEach((o) => revertToLayout(o));
+      // The group takes the place of its topmost layer.
+      const at = this.objects().indexOf(items[items.length - 1]) - (items.length - 1);
       items.forEach((o) => this.canvas.remove(o));
       const group = styleObject(new fabric.Group(items, { tcgKind: 'group', tcgName: 'Group' }));
       this.canvas.add(group);
+      this.canvas.moveObjectTo(group, at);
       this.select(group);
     }
     this.touch();
@@ -1030,9 +1059,12 @@ class Editor {
     const objs = unlocked(this.selection());
     if (!objs.length) return;
     for (const obj of objs) moveBy(obj, dx, dy);
+    // The selection box goes with its layers, or the next Align lined them up
+    // with where they had been.
+    if (this.selection().length > 1) this.select(this.memberSelection());
     this.canvas.requestRenderAll();
     this.touch();
-    bus.emit(EVT.SELECTION, objs);
+    bus.emit(EVT.SELECTION, this.selection());
   }
 
   /* --------------------------------------------------------------- helpers */
@@ -1305,9 +1337,29 @@ class Editor {
     if (this.suspendEvents) return;
     this.applyConditions();
     this.applyNumbering();
-    state.setDirty(true);
+    if (!this.showing) state.setDirty(true);
     bus.emit(EVT.MODIFIED);
     bus.emit(EVT.OBJECTS, this.objects());
+  }
+
+  /**
+   * Write to the canvas to show a card, without marking the project edited.
+   * Only for writes that do not wait for anything: whatever the user does to
+   * the layout while a picture loads is still an edit.
+   */
+  asShown(write) {
+    const before = this.showing;
+    this.showing = true;
+    try {
+      return write();
+    } finally {
+      this.showing = before;
+    }
+  }
+
+  /** Whether a layer is being dragged, scaled or turned with the mouse. */
+  isDragging() {
+    return !!this.canvas?._currentTransform;
   }
 
   /* --------------------------------------------------------- serialisation */
@@ -1466,8 +1518,8 @@ class Editor {
    * Layers below the first such layer cannot cover it and are left out;
    * every shown layer above one cuts its own shape out of it (a title over a
    * foil banner is printed, not foiled). The finish layers are drawn whole —
-   * their own fading and shadows are how they look in ink, not where the
-   * press lays the finish.
+   * their own fading (the layer's, or a see-through colour's) and shadows are
+   * how they look in ink, not where the press lays the finish.
    */
   finishLayersURL(finish, { multiplier = 2, squareCorners = false } = {}) {
     const kept = [];
@@ -1478,12 +1530,20 @@ class Editor {
         visible: obj.visible,
         opacity: obj.opacity,
         shadow: obj.shadow,
+        fill: obj.fill,
+        stroke: obj.stroke,
         composite: obj.globalCompositeOperation,
       });
       if (obj.visible === false) continue;
       if (obj.tcgFinish === finish) {
         started = true;
-        obj.set({ opacity: 1, shadow: null, globalCompositeOperation: 'source-over' });
+        obj.set({
+          opacity: 1,
+          shadow: null,
+          fill: wholeColour(obj.fill),
+          stroke: wholeColour(obj.stroke),
+          globalCompositeOperation: 'source-over',
+        });
       } else if (!started) {
         obj.visible = false;
       } else {
@@ -1494,8 +1554,8 @@ class Editor {
     try {
       return this.toDataURL({ multiplier, format: 'png', transparent: true, squareCorners });
     } finally {
-      for (const { obj, visible, opacity, shadow, composite } of kept) {
-        obj.set({ visible, opacity, shadow, globalCompositeOperation: composite });
+      for (const { obj, visible, opacity, shadow, fill, stroke, composite } of kept) {
+        obj.set({ visible, opacity, shadow, fill, stroke, globalCompositeOperation: composite });
         obj.dirty = true;
       }
       this.canvas.requestRenderAll();
@@ -1564,6 +1624,11 @@ function slotFilled(objects) {
   });
 }
 
+/** A see-through colour as if it were solid; a clear one, or a gradient, as it is. */
+function wholeColour(value) {
+  return typeof value === 'string' && value && alphaOf(value) > 0 ? withAlpha(value, 1) : value;
+}
+
 const isTextObject = (o) => o.type === 'textbox' || o.type === 'i-text' || o.type === 'text';
 
 /** Auto-fit stops here when a layer names no smallest size of its own. */
@@ -1625,7 +1690,21 @@ function freshMemberIds(obj) {
   }
 }
 
-/** The same for a file that already holds such a pair: the first keeps the id. */
+/**
+ * A copy of slot art is a picture of its own: it has no window to be cropped
+ * by, so what the window showed becomes its crop. Left with the window's clip,
+ * which stays where the window is, a copy moved away from it disappeared.
+ */
+function loosenArt(obj) {
+  if (obj.type !== 'image' || !obj.tcgArtBox) return;
+  if (!obj.tcgClip) {
+    cropToBox(obj, obj.tcgArtBox);
+    obj.set('clipPath', null);
+  }
+  obj.set({ tcgArtBox: undefined, tcgPlaceholder: undefined });
+}
+
+/** Fresh ids (as above) for a file that already holds such a pair: the first keeps its own. */
 function uniqueIds(objects, seen = new Set()) {
   for (const obj of objects) {
     if (obj.tcgId && seen.has(obj.tcgId)) obj.set('tcgId', uid('obj'));

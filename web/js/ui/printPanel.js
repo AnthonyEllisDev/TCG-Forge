@@ -11,7 +11,7 @@ import { downloadURL, el, on, slugify } from '../util/dom.js';
 import { api } from '../core/api.js';
 import { state } from '../core/state.js';
 import { editor } from '../core/editor.js';
-import { cardList, cardQuantities, renderCards, settled } from '../core/cards.js';
+import { cardList, cardQuantities, isSettled, renderCards, settled } from '../core/cards.js';
 import { isRendering } from '../core/batch.js';
 import {
   BACK_MODES,
@@ -491,7 +491,7 @@ export function openPrintDialog() {
     // One render of the current card, reused for every copy: the browser
     // caches the decode, and a data URL costs nothing to repeat. Mid-switch
     // the canvas still shows the card being left, so wait for it.
-    await settled();
+    while (!isSettled()) await settled();
     const url = editor.toDataURL({ multiplier, format: 'png', squareCorners });
     const count = Math.max(1, Math.min(500, Math.round(num(copies, plan.perPage))));
     return { urls: Array.from({ length: count }, () => url), quantities: null };

@@ -214,9 +214,19 @@ let switching = null;
  */
 const placing = new Set();
 
-/** Resolves once no card switch, and no placing of art, is in progress. */
+/** Whether no card switch, and no placing of art, is in progress right now. */
+export const isSettled = () => !switching && !placing.size;
+
+/**
+ * Resolves once no card switch, and no placing of art, is in progress.
+ *
+ * Everything waiting wakes together, and the first to wake may start a switch
+ * before the next one runs. So whatever goes on to read or replace the canvas
+ * asks again: `while (!isSettled()) await settled();`. A save that waited only
+ * once read the card being left into the record of the one being shown.
+ */
 export async function settled() {
-  while (switching || placing.size) {
+  while (!isSettled()) {
     await (switching || Promise.allSettled([...placing]));
   }
 }
@@ -611,7 +621,7 @@ export async function relinkArt(from, to) {
   if (isRendering()) throw new Error('a render is using the card — try again when it has finished');
   if (!isWorkspacePath(from) || !isWorkspacePath(to) || from === to) return 0;
   await history.settled();
-  await settled();
+  while (!isSettled()) await settled();
   const cards = syncActive();
   const kinds = slotKinds();
   const active = state.project.activeCard;
@@ -784,14 +794,14 @@ async function applyValues(values) {
     if (want && isPlacedArt(target) && artValue(target) === want) continue;
     if (!want && !isPlacedArt(target)) continue;
     try {
-      await applyRow({ [slot]: want }, { [slot]: slot });
+      await applyRow({ [slot]: want }, { [slot]: slot }, { shown: true });
     } catch (err) {
       console.warn(`[cards] could not show ${want} in "${slot}"`, err);
       failed[slot] = want;
-      await applyRow({ [slot]: null }, { [slot]: slot });
+      await applyRow({ [slot]: null }, { [slot]: slot }, { shown: true });
     }
   }
-  await applyRow(row, mapping);
+  await applyRow(row, mapping, { shown: true });
   return failed;
 }
 
@@ -807,7 +817,7 @@ export async function switchCard(index) {
   await history.settled();
   // Art still loading belongs to the card it was placed on, so it lands there
   // first; this also keeps two switches from running into each other.
-  await settled();
+  while (!isSettled()) await settled();
   const cards = cardList();
   if (index === state.project.activeCard || index < 0 || index >= cards.length) return [];
   syncActive();
@@ -821,8 +831,13 @@ export async function switchCard(index) {
   }
 }
 
+/*
+ * Looking at another card changes nothing that is saved, so the values are
+ * written as shown (applyValues), which leaves the project as saved as it was.
+ * Putting the flag back afterwards instead also took back what the user did to
+ * the layout while a picture was loading, and nothing asked before losing it.
+ */
 async function showCard(index, cards) {
-  const wasDirty = state.dirty;
   history.locked = true;
   editor.canvas.discardActiveObject();
   let failed = {};
@@ -838,8 +853,6 @@ async function showCard(index, cards) {
   }
   unresolved = failed;
   history.reset();
-  // Looking at another card changes nothing that is saved.
-  state.setDirty(wasDirty);
   editor.emitSelection();
   bus.emit(EVT.CARDS, cardList());
   return Object.values(failed);
@@ -847,6 +860,9 @@ async function showCard(index, cards) {
 
 /** Add a card after the one on screen — empty, or a copy of it — and show it. */
 export async function addCard({ copy = false } = {}) {
+  // A copy taken while the card's picture is still loading had the old one.
+  await history.settled();
+  while (!isSettled()) await settled();
   const cards = syncActive();
   if (cards.length >= MAX_CARDS) throw new Error(`a project holds at most ${MAX_CARDS} cards`);
   const at = state.project.activeCard + 1;
@@ -921,7 +937,7 @@ export const NOTES_COLUMN = '_notes';
 export async function addRows(rows, mapping, resolve, { qtyColumn = '' } = {}) {
   if (isRendering()) throw new Error('a render is using the card — try again when it has finished');
   await history.settled();
-  await settled();
+  while (!isSettled()) await settled();
   const cards = syncActive();
   const byId = new Map(cards.map((card) => [card.id, card]));
   const fresh = rows.filter((row) => !byId.has(String(row[ID_COLUMN] ?? '').trim()));
@@ -990,7 +1006,6 @@ export async function addRows(rows, mapping, resolve, { qtyColumn = '' } = {}) {
   if (touched.has(cards[active].id)) {
     // The canvas is the truth for the card on screen, so a new value in its
     // record means nothing until the card is drawn from it again.
-    await settled();
     let finish;
     switching = new Promise((done) => { finish = done; });
     try {
@@ -1028,7 +1043,7 @@ export async function addPictureCards(pictures, { artSlot, nameSlot = '' } = {})
  * is left blank — `inline` counts those.
  */
 export async function cardsTable() {
-  await settled();
+  while (!isSettled()) await settled();
   const cards = syncActive();
   const kinds = slotKinds();
   const slots = [...kinds.keys()];
@@ -1095,7 +1110,7 @@ export async function exportCards({
 } = {}) {
   // The rows are read from the card on screen, so art still being placed on
   // it has to land first (runBatch waits too, but only after this read).
-  await settled();
+  while (!isSettled()) await settled();
   const { rows, mapping } = cardRows();
   const subfolder = slugify(state.project.name, 'cards');
   const result = await runBatch({
@@ -1171,7 +1186,7 @@ function showCardChanges(row) {
 
 /** Render every card to data URLs, in order, without writing anything. */
 export async function renderCards({ multiplier = 1, squareCorners = false, onProgress } = {}) {
-  await settled();
+  while (!isSettled()) await settled();
   const { rows, mapping } = cardRows();
   const urls = [];
   const result = await runBatch({

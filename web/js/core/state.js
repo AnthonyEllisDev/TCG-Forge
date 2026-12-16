@@ -64,6 +64,7 @@ export const state = {
   project: {
     name: 'Untitled Card',
     path: null,        // workspace-relative path once saved
+    opened: {},        // a new object each time another project takes the canvas
     templateId: null,
     fields: [],        // template field definitions currently in play
     cards: null,       // [{id, values}] — built from the canvas when first asked for

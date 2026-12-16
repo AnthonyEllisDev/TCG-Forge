@@ -19,7 +19,7 @@ import { maskFolder } from './finish.js';
 import { DECK_FILE, buildDeck, readQuantity } from './printSheet.js';
 import { labelOf, toLayoutJSON } from './objects.js';
 import { cleanGuides } from './guides.js';
-import { settled } from './cards.js';
+import { isSettled, settled } from './cards.js';
 import { plainText } from './markup.js';
 import { downloadURL, slugify } from '../util/dom.js';
 
@@ -295,8 +295,11 @@ async function restoreSnapshot(snapshot) {
   editor.applyZoom();
 }
 
-/** Push one row of values into the slots named by `mapping`. */
-export async function applyRow(row, mapping) {
+/**
+ * Push one row of values into the slots named by `mapping`. `shown` says the
+ * row is a card of the project being put on screen, which is not an edit.
+ */
+export async function applyRow(row, mapping, { shown = false } = {}) {
   for (const [column, slot] of Object.entries(mapping)) {
     if (!slot || slot === '-') continue;
     const value = row[column];
@@ -311,15 +314,15 @@ export async function applyRow(row, mapping) {
       // since a project's art belongs to the card on screen, skipping the cell
       // printed that card's picture on every row that left it blank.
       if (value === null || String(value).trim() === '') {
-        await clearFieldImage(slot);
+        await clearFieldImage(slot, { shown });
         continue;
       }
       const asset = resolveAsset(value);
-      if (asset) await setFieldImage(slot, asset.url, { assetPath: asset.path });
+      if (asset) await setFieldImage(slot, asset.url, { assetPath: asset.path, shown });
     } else {
       // An empty text cell clears the field — otherwise the template's
       // placeholder copy would leak into the finished card.
-      setFieldText(slot, value ?? '');
+      setFieldText(slot, value ?? '', { shown });
     }
   }
 }
@@ -330,7 +333,7 @@ export async function renderRow(row, mapping, {
 } = {}) {
   // Mid-switch the canvas is neither card: a snapshot taken then is put back
   // at the end over the card the switch has since finished drawing.
-  await settled();
+  while (!isSettled()) await settled();
   const snapshot = JSON.stringify({ card: { ...state.card }, canvas: editor.toJSON() });
   const wasDirty = state.dirty;
   claimCanvas();
@@ -403,7 +406,7 @@ export async function runBatch({
   // Same reason as renderRow: never borrow the canvas halfway through a card
   // switch, or the run's final restore puts the card being left back on screen
   // under the other card's name, and the next save writes it there.
-  await settled();
+  while (!isSettled()) await settled();
   // One name for the folder, used for the images, the deck list and the
   // project files alike. The server keeps only the last part of a path, so
   // "Core Set/2" landed in exports/2 (beside "Promo/2", overwriting it) while

@@ -31,9 +31,11 @@ The mask is the finish **as it is seen on the card**:
 - **A layer drawn over a finish layer is cut out of it.** Words on a foil
   banner are printed in ink, not foiled. To foil the words instead, give the
   words the finish.
-- The finish layer's own **opacity and shadow are ignored**: they are how it
-  looks in ink, not where the press lays the finish. A foil frame faded to
-  20 % on screen is still foiled in full.
+- The finish layer's own **opacity and shadow are ignored**, and so is a
+  see-through fill or stroke colour: they are how it looks in ink, not where
+  the press lays the finish. A foil frame faded to 20 % on screen is still
+  foiled in full. (A gradient that fades out is a shape, and is foiled where
+  it is more than half there.)
 - **A layer hidden on a card by its field is left out** of that card's mask
   (see [conditional layers](TEMPLATES.md#conditional-layers)). A foil set
   symbol shown only when `rarity` is `mythic` gives only the mythic cards a
