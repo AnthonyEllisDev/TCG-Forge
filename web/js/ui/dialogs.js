@@ -22,6 +22,8 @@ let activeClose = null;
 let activeDismiss = null;
 let activeGuard = null;
 let lastFocus = null;
+let openToken = null;     // the dialog on screen, so a late close() shuts only its own
+let whenClosed = [];      // confirms and prompts waiting for the screen to be free
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
@@ -43,8 +45,18 @@ function focusables() {
  * whatever is typed next. Any answer but `true` keeps the dialog up; a string
  * answer is shown as a toast, so a refused Cancel does not look like a dead
  * button. `closeModal()` itself is never asked.
+ *
+ * There is one dialog at a time. The `close` handed to the buttons, and the
+ * one returned, act on this dialog only: work that finishes after the user has
+ * gone on to another dialog must not shut that one.
  */
 export function openModal({ title = '', body = '', buttons = [], onOpen, onClosed, canClose, wide = false } = {}) {
+  // Whoever is waiting on a dialog being replaced still gets an answer.
+  if (activeClose) closeModal();
+  const token = {};
+  const closeThis = () => { if (openToken === token) closeModal(); };
+  const dismissThis = () => openToken === token && dismissModal();
+
   const root = $('#modalRoot');
   const bodyEl = $('#modalBody');
   const footEl = $('#modalFoot');
@@ -61,7 +73,7 @@ export function openModal({ title = '', body = '', buttons = [], onOpen, onClose
       el('button', {
         class: `btn ${btn.primary ? 'primary' : ''} ${btn.danger ? 'danger' : ''}`,
         text: btn.label,
-        onClick: () => btn.onClick?.(dismissModal, bodyEl),
+        onClick: () => btn.onClick?.(dismissThis, bodyEl),
       })
     );
   }
@@ -69,6 +81,7 @@ export function openModal({ title = '', body = '', buttons = [], onOpen, onClose
   root.querySelector('.modal').classList.toggle('wide', !!wide);
   root.hidden = false;
   lastFocus = document.activeElement;
+  openToken = token;
   activeClose = closeModal;
   activeDismiss = onClosed || null;
   activeGuard = canClose || null;
@@ -82,7 +95,7 @@ export function openModal({ title = '', body = '', buttons = [], onOpen, onClose
   if (!root.contains(document.activeElement)) {
     (footEl.querySelector('.btn.primary') || focusables()[0])?.focus();
   }
-  return closeModal;
+  return closeThis;
 }
 
 /** Whether a dialog is on screen, so the editor's own keys can stand aside. */
@@ -106,6 +119,7 @@ export function closeModal() {
   const root = $('#modalRoot');
   if (root) root.hidden = true;
   activeClose = null;
+  openToken = null;
   activeGuard = null;
   // Whatever opened the dialog gets the keyboard back; otherwise focus is left
   // on a button that no longer exists and the next Tab restarts from the top.
@@ -118,9 +132,23 @@ export function closeModal() {
   const closed = activeDismiss;
   activeDismiss = null;
   closed?.();
+  const waiting = whenClosed;
+  whenClosed = [];
+  waiting.forEach((resolve) => resolve());
 }
 
-export function confirmDialog({ title = 'Are you sure?', message = '', confirmLabel = 'Confirm', danger = false }) {
+/**
+ * Resolves once no dialog is on screen. A question asked after an await can
+ * come up while the user has another dialog open; put in its place, it took
+ * down a running batch's only way to stop, and handed the editor back while
+ * the run still held the card. It waits its turn instead.
+ */
+async function screenFree() {
+  while (activeClose) await new Promise((resolve) => { whenClosed.push(resolve); });
+}
+
+export async function confirmDialog({ title = 'Are you sure?', message = '', confirmLabel = 'Confirm', danger = false }) {
+  await screenFree();
   return new Promise((resolve) => {
     let answer = false;
     openModal({
@@ -140,7 +168,8 @@ export function confirmDialog({ title = 'Are you sure?', message = '', confirmLa
   });
 }
 
-export function promptDialog({ title = 'Enter a value', label = '', value = '', confirmLabel = 'OK', hint = '' }) {
+export async function promptDialog({ title = 'Enter a value', label = '', value = '', confirmLabel = 'OK', hint = '' }) {
+  await screenFree();
   return new Promise((resolve) => {
     let answer = null;
     const input = el('input', { type: 'text', value, spellcheck: 'false' });
@@ -153,7 +182,8 @@ export function promptDialog({ title = 'Enter a value', label = '', value = '', 
       close();
     };
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') accept(closeModal);
+      // Enter also ends a word being composed (Japanese, Chinese, Korean).
+      if (e.key === 'Enter' && !e.isComposing) accept(closeModal);
     });
     openModal({
       title,

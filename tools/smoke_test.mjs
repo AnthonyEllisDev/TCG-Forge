@@ -2063,6 +2063,7 @@ try {
     const { state } = window.TCGForge;
     state.project.path = null;
     state.project.name = 'Somewhere Else';
+    document.getElementById('projectName').value = 'Somewhere Else';
     state.setDirty(false);
   });
   await page.keyboard.press('Control+o');
@@ -11082,6 +11083,464 @@ try {
     state.setDirty(false);
   });
   await pagesFresh();
+
+  /* ---- 0.35.0: pictures matched to cards by name, dialogs, focus, batch columns */
+
+  const keptTemplate = async () => {
+    await page.evaluate(async () => {
+      const t = await import('/js/core/templates.js');
+      const c = await import('/js/core/cards.js');
+      const { closeModal } = await import('/js/ui/dialogs.js');
+      closeModal();
+      const list = await t.listTemplates();
+      await t.applyTemplate(await t.loadTemplateFile(list.find((x) => /classic-spell/.test(x.path)).path));
+      c.resetCards();
+      window.TCGForge.state.setDirty(false);
+    });
+    await page.waitForTimeout(200);
+  };
+  const matchFootButton = (words) => page.evaluate((text) => {
+    const button = [...document.querySelectorAll('#modalFoot .btn')].find((b) => b.textContent === text);
+    button?.click();
+    return !!button;
+  }, words);
+  const trashAll = (paths) => page.evaluate(async (list) => {
+    const { api } = await import('/js/core/api.js');
+    for (const path of list) await api.trash(path).catch(() => {});
+  }, paths);
+
+  await keptTemplate();
+
+  // A project still being read when the dialog is dismissed must not replace
+  // what is typed next.
+  await page.evaluate(async () => {
+    const p = await import('/js/core/project.js');
+    const { api } = await import('/js/core/api.js');
+    await api.writeJSON('projects/smoke-slow-open.json', { ...(await p.serializeProject()), name: 'Smoke slow open' });
+  });
+  let releaseOpen;
+  const openGate = new Promise((resolve) => { releaseOpen = resolve; });
+  let openHeld = false;
+  const openRoute = async (route) => {
+    openHeld = true;
+    await openGate;
+    await route.continue().catch(() => {});
+  };
+  await page.route(/\/api\/read\?path=projects%2Fsmoke-slow-open/, openRoute);
+  await page.click('[data-action="open-project"]');
+  await page.locator('#modalBody .list-item[aria-label="Open Smoke slow open"]').click({ timeout: 4000 }).catch(() => {});
+  for (let i = 0; i < 40 && !openHeld; i += 1) await page.waitForTimeout(50);
+  await page.keyboard.press('Escape');
+  const openKeptUp = await page.evaluate(() => !document.querySelector('#modalRoot').hidden);
+  releaseOpen();
+  const openDone = await page.waitForFunction(() => window.TCGForge.state.project.name === 'Smoke slow open' &&
+    document.querySelector('#modalRoot').hidden, null, { timeout: 8000 }).then(() => true, () => false);
+  await page.unroute(/\/api\/read\?path=projects%2Fsmoke-slow-open/, openRoute);
+  await trashAll(['projects/smoke-slow-open.json']);
+  check('the Open dialog stays up until the project is open, so nothing can be typed under it',
+    openHeld && openKeptUp && openDone, JSON.stringify({ openHeld, openKeptUp, openDone }));
+
+  // A question that comes up late waits for the dialog on screen.
+  const lateConfirm = await page.evaluate(async () => {
+    const d = await import('/js/ui/dialogs.js');
+    const title = () => document.querySelector('#modalTitle').textContent;
+    const out = {};
+    const closeFirst = d.openModal({ title: 'First', buttons: [] });
+    const answer = d.confirmDialog({ title: 'Late question' });
+    await new Promise((r) => setTimeout(r, 30));
+    out.during = title();
+    closeFirst();
+    await new Promise((r) => setTimeout(r, 30));
+    out.after = title();
+    closeFirst();
+    out.stillAsking = d.isModalOpen();
+    d.dismissModal();
+    out.answer = await answer;
+    return out;
+  });
+  check('a late question waits for the open dialog, and a finished dialog closes only itself',
+    lateConfirm.during === 'First' && lateConfirm.after === 'Late question' && lateConfirm.stillAsking && lateConfirm.answer === false,
+    JSON.stringify(lateConfirm));
+
+  // Pressing on a tile takes the focus from the name box, whose change redraws
+  // the strip before the button comes up.
+  await keptTemplate();
+  await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    await c.addRows([{ t: 'Smoke two' }, { t: 'Smoke three' }], { t: 'title' }, () => null);
+  });
+  // Only the first change to a saved project announces it, so it starts saved.
+  const matchRenameTo = async (name) => {
+    await page.evaluate(() => window.TCGForge.state.setDirty(false));
+    await page.click('#projectName');
+    await page.fill('#projectName', name);
+  };
+  await matchRenameTo('Smoke renamed');
+  const slowPress = async (selector) => {
+    // Scrolled to while the name box still has the focus.
+    await page.locator(selector).scrollIntoViewIfNeeded();
+    const box = await page.locator(selector).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + 12);
+    await page.mouse.down();
+    await page.waitForTimeout(80);
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+  };
+  await slowPress('#cardTiles .card-tile:nth-child(2)');
+  const pressedTile = await page.evaluate(() => [window.TCGForge.state.project.activeCard,
+    document.querySelector('#cardTiles .card-tile.active .tile-label').textContent]);
+  await matchRenameTo('Smoke renamed again');
+  await slowPress('#templateList .list-item:nth-child(2)');
+  const pressedTemplate = await page.evaluate(() => !document.querySelector('#modalRoot').hidden);
+  await page.keyboard.press('Escape');
+  check('a click on a card or a template right after renaming the project counts',
+    pressedTile[0] === 1 && /Smoke two/.test(pressedTile[1]) && pressedTemplate,
+    JSON.stringify({ pressedTile, pressedTemplate }));
+
+  // Words typed while an undo step is loading its pictures.
+  await keptTemplate();
+  const undoArt = `assets/art/smoke-undo-${Date.now()}.svg`;
+  await page.evaluate(async (path) => {
+    const { api } = await import('/js/core/api.js');
+    const t = await import('/js/core/templates.js');
+    const { history } = await import('/js/core/history.js');
+    await api.writeText(path, '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#0a0"/></svg>');
+    t.setFieldText('title', 'Undo me');
+    await t.setFieldImage('art', api.fileURL(path), { assetPath: path });
+    history.flush();
+    t.setFieldText('rules', 'A later step');
+    history.flush();
+  }, undoArt);
+  // The step itself is held, not its picture, which the browser may still have.
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    window.__smokeLoad = editor.loadJSON;
+    const gate = new Promise((resolve) => { window.__smokeStepGo = resolve; });
+    editor.loadJSON = async (...args) => {
+      window.__smokeStepHeld = true;
+      await gate;
+      return window.__smokeLoad.apply(editor, args);
+    };
+  });
+  await page.click('[data-action="undo"]');
+  const stepHeld = await page.waitForFunction(() => window.__smokeStepHeld, null, { timeout: 4000 }).then(() => true, () => false);
+  await page.click('#ff_title');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' typed');
+  await page.evaluate(async () => {
+    window.TCGForge.editor.loadJSON = window.__smokeLoad;
+    window.__smokeStepGo();
+    await (await import('/js/core/history.js')).history.settled();
+  });
+  await page.waitForTimeout(200);
+  const typedInStep = await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    return { box: document.querySelector('#ff_title').value, card: t.fieldValue('title') };
+  });
+  check('Card Fields never shows words an undo step has replaced',
+    stepHeld && typedInStep.box === typedInStep.card, JSON.stringify({ stepHeld, ...typedInStep }));
+
+  // The Zoom slider follows an undo even while it has the keyboard.
+  await page.focus('#ffz_art');
+  for (let i = 0; i < 10; i += 1) await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(350);
+  const zoomedTo = await page.$eval('#ffz_art', (n) => n.value);
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(500);
+  const zoomUndone = await page.$eval('#ffz_art', (n) => n.value);
+  await page.keyboard.press('ArrowRight');
+  const zoomNext = await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    return t.readFraming(window.TCGForge.editor.findBySlot('art')[0])?.zoom;
+  });
+  check('the Zoom slider follows an undo while it has the focus',
+    zoomedTo === '150' && zoomUndone === '100' && Math.abs(zoomNext - 1.05) < 0.01, `${zoomedTo} → ${zoomUndone} → ${zoomNext}`);
+  await trashAll([undoArt]);
+
+  // Line breaks, long words on a slot the template does not list, and labels.
+  await keptTemplate();
+  await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    t.setFieldText('title', 'Ember\nWyrm');
+  });
+  await page.click('#ff_title');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('s');
+  const brokenTitle = await page.evaluate(async () => (await import('/js/core/templates.js')).fieldValue('title'));
+  await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    window.TCGForge.state.project.fields = window.TCGForge.state.project.fields.filter((f) => f.id !== 'title');
+    document.activeElement.blur();
+    t.setFieldText('title', 'x');
+  });
+  await page.click('#ff_title');
+  await page.keyboard.press('End');
+  await page.keyboard.type(`${'a'.repeat(58)}bcdefghij`, { delay: 2 });
+  const longTitle = await page.evaluate(async () => ({
+    value: (await import('/js/core/templates.js')).fieldValue('title').slice(-9),
+    focused: document.activeElement.id,
+  }));
+  // The long field becomes a text area now, under the caret in another box.
+  await page.click('#ff_type');
+  await page.keyboard.press('End');
+  await page.keyboard.type('xyz');
+  const nextBox = await page.evaluate(async () =>
+    [document.querySelector('#ff_title').tagName, (await import('/js/core/templates.js')).fieldValue('type').slice(-3)].join());
+  check('typing keeps a line break in a one-line field, and the caret past sixty letters',
+    brokenTitle === 'Ember\nWyrms' && longTitle.value === 'bcdefghij' && longTitle.focused === 'ff_title' &&
+      nextBox === 'TEXTAREA,xyz',
+    JSON.stringify({ brokenTitle, longTitle, nextBox }));
+  await keptTemplate();
+  const labelled = await page.evaluate(async () => {
+    const { bus, EVT } = await import('/js/util/bus.js');
+    const { state } = window.TCGForge;
+    // The same fields under other names, as another project on this layout has.
+    state.project.fields = state.project.fields.map((f) => (f.id === 'title' ? { ...f, label: 'Creature name' } : f));
+    bus.emit(EVT.PROJECT, state.project);
+    return document.querySelector('label[for="ff_title"]').textContent;
+  });
+  check('Card Fields takes the labels of the project that was opened', labelled === 'Creature name', labelled);
+
+  // Columns and slots are paired once each.
+  await keptTemplate();
+  await page.evaluate(async () => {
+    const { api } = await import('/js/core/api.js');
+    await api.writeText('batch/smoke-columns.csv', 'subtitle,title,art credit,art\nLord of Ash,Ember Wyrm,J. Smith,\n');
+  });
+  await page.click('[data-action="batch"]');
+  await page.waitForFunction(() => [...document.querySelectorAll('#batchWorkspaceFile option')].some((o) => /smoke-columns/.test(o.value)), null, { timeout: 4000 }).catch(() => {});
+  await page.selectOption('#batchWorkspaceFile', 'batch/smoke-columns.csv').catch(() => {});
+  await page.click('#batchOpenFile');
+  await page.waitForTimeout(300);
+  const columnMap = await page.evaluate(() => Object.fromEntries(['subtitle', 'title', 'art credit', 'art']
+    .map((c) => [c, document.querySelector(`select[aria-label="Slot for column ${c}"]`)?.value])));
+  await page.selectOption('select[aria-label="Slot for column subtitle"]', 'title').catch(() => {});
+  const columnClash = await page.$eval('#batchStatus', (n) => n.textContent);
+  await page.evaluate(async () => (await import('/js/ui/dialogs.js')).closeModal());
+  await trashAll(['batch/smoke-columns.csv']);
+  check('a column is never guessed into a slot another column is named after, and a doubled slot is said',
+    JSON.stringify(columnMap) === '{"subtitle":"-","title":"title","art credit":"-","art":"art"}' && /last one wins/.test(columnClash),
+    JSON.stringify({ columnMap, columnClash }));
+
+  // The limit on cards counts repeated ids, and a file is never cut short.
+  const cardLimit = await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    const id = c.cardList()[0].id;
+    let refused = '';
+    try {
+      await c.addRows(Array.from({ length: 1001 }, (_, i) => ({ _id: id, t: `r${i}` })), { t: 'title' }, () => null);
+    } catch (err) { refused = err.message; }
+    const held = c.cardList().length;
+    c.loadCards({ cards: Array.from({ length: 1003 }, (_, i) => ({ id: `s${i}`, values: {} })) });
+    const read = c.cardList().length;
+    c.resetCards();
+    return { refused, held, read };
+  });
+  check('repeated ids count towards the card limit, and a bigger file is read whole',
+    /at most 1000/.test(cardLimit.refused) && cardLimit.held === 1 && cardLimit.read === 1003, JSON.stringify(cardLimit));
+
+  // Importing: what the library cannot show is refused, and one bad file does
+  // not hide or stop the others.
+  const importDot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.click('#assetTabs [data-cat="art"]');
+  await page.setInputFiles('#assetFileInput', [
+    { name: 'smoke-import-a.png', mimeType: 'image/png', buffer: importDot },
+    { name: 'smoke-import-b.tiff', mimeType: 'image/tiff', buffer: importDot },
+    { name: 'smoke-import-c.png', mimeType: 'image/png', buffer: importDot },
+  ]);
+  await page.waitForFunction(() => /smoke-import-b/.test(document.querySelector('#toasts').textContent), null, { timeout: 5000 }).catch(() => {});
+  const importMixed = await page.evaluate(async () => {
+    const { api } = await import('/js/core/api.js');
+    const { assets } = await import('/js/core/assets.js');
+    const onDisk = (await api.listFolder('assets/art')).map((e) => e.path).filter((p) => /smoke-import/.test(p));
+    return {
+      toast: [...document.querySelectorAll('.toast')].map((t) => t.textContent).find((t) => /smoke-import/.test(t)) || '',
+      onDisk,
+      listed: assets.list('art').map((i) => i.path).filter((p) => /smoke-import/.test(p)),
+    };
+  });
+  await trashAll(importMixed.onDisk);
+  check('an import names the file it could not take and keeps the rest',
+    /^Imported 2 files into art\. Could not import smoke-import-b\.tiff/.test(importMixed.toast) &&
+      importMixed.onDisk.length === 2 && importMixed.listed.length === 2, JSON.stringify(importMixed));
+
+  // The keyboard stays on a button that has just run out of work.
+  await keptTemplate();
+  await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    await c.addRows([{ t: 'Last' }], { t: 'title' }, () => null);
+  });
+  await page.focus('[data-card-action="prev"]').catch(() => {});
+  await page.focus('[data-card-action="next"]');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(400);
+  const stepButton = () => page.evaluate(() => {
+    const b = document.querySelector('[data-card-action="next"]');
+    return [document.activeElement === b, b.getAttribute('aria-disabled'), b.disabled].join();
+  });
+  const stepLast = await stepButton();
+  await page.keyboard.press('Shift+Tab');
+  const stepLeft = await stepButton();
+  check('a button that runs out of work keeps the keyboard until it is left',
+    stepLast === 'true,true,false' && stepLeft === 'false,,true', `${stepLast} | ${stepLeft}`);
+
+  // Ctrl+P in a text box, and the panel edges from the keyboard.
+  await page.click('#ff_title');
+  await page.evaluate(() => {
+    window.addEventListener('keydown', (e) => { if (e.key === 'p') window.__smokePrevented = e.defaultPrevented; });
+  });
+  await page.keyboard.press('Control+p');
+  await page.waitForTimeout(150);
+  const printKey = await page.evaluate(() => [window.__smokePrevented, !!document.querySelector('#printSource')].join());
+  await page.evaluate(async () => (await import('/js/ui/dialogs.js')).closeModal());
+  const dockWidth = () => page.evaluate(() => Math.round(document.querySelector('#splitLeft').getBoundingClientRect().left));
+  const dockBefore = await dockWidth();
+  await page.focus('#splitLeft');
+  await page.keyboard.press('ArrowRight');
+  const dockAfter = await dockWidth();
+  await page.keyboard.press('ArrowLeft');
+  check('Ctrl+P in a text box opens the print sheet, and arrows move a panel edge',
+    printKey === 'true,true' && dockAfter - dockBefore === 10, `${printKey} ${dockBefore} → ${dockAfter}`);
+
+  // One export per press of the button, however fast.
+  await page.evaluate(async () => {
+    const { api } = await import('/js/core/api.js');
+    window.__smokeExports = 0;
+    window.__smokeExportImage = api.exportImage;
+    api.exportImage = async ({ filename }) => {
+      window.__smokeExports += 1;
+      await new Promise((r) => setTimeout(r, 150));
+      return { path: `exports/${filename}` };
+    };
+  });
+  await page.click('[data-action="export"]');
+  await matchFootButton('Export');
+  await matchFootButton('Export');
+  await page.waitForTimeout(1500);
+  const exportsMade = await page.evaluate(async () => {
+    const { api } = await import('/js/core/api.js');
+    api.exportImage = window.__smokeExportImage;
+    return window.__smokeExports;
+  });
+  check('a double click on Export writes one file', exportsMade === 1, String(exportsMade));
+
+  // Deleting while filtering goes on to the next match.
+  const filterDelete = await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    c.resetCards();
+    await c.addRows(['Elf one', 'Orc', 'Elf two'].map((t) => ({ t })), { t: 'title' }, () => null);
+    await c.switchCard(1);
+    const box = document.querySelector('#cardFilter');
+    box.value = 'elf';
+    box.dispatchEvent(new Event('input'));
+    document.querySelector('[data-card-action="delete"]').click();
+    await new Promise((r) => setTimeout(r, 100));
+    document.querySelector('#modalFoot .btn.danger').click();
+    await new Promise((r) => setTimeout(r, 500));
+    const on = c.captureValues().title;
+    box.value = '';
+    box.dispatchEvent(new Event('input'));
+    return { on, left: c.cardList().length };
+  });
+  check('deleting a card while filtering shows the next match', filterDelete.on === 'Elf two' && filterDelete.left === 3, JSON.stringify(filterDelete));
+
+  /* pictures matched to the cards they are named after */
+
+  const fillNames = await page.evaluate(async () => {
+    const f = await import('/js/core/fileNames.js');
+    const fits = (file, name) => f.fileNameKeys(file).includes(f.nameKey(name));
+    return [
+      fits('001-ember-wyrm.png', 'Ember Wyrm'), fits('kael_the burned.JPG', 'Kael, the Burned'),
+      fits('Eowyn.webp', 'Éowyn'), fits('7-samurai.png', '7 Samurai'), fits('龍の巣.png', '龍の巣'),
+      fits('ember.png', 'Ember Wyrm'), fits('---.png', ''),
+    ].join();
+  });
+  check('a file name is matched to a card name past case, accents, punctuation and a number in front',
+    fillNames === 'true,true,true,true,true,false,false', fillNames);
+
+  await keptTemplate();
+  const fillDir = 'assets/art/smoke-fill';
+  const fillSwatch = (colour) => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="${colour}"/></svg>`;
+  await page.evaluate(async ({ dir, files }) => {
+    const { api } = await import('/js/core/api.js');
+    const c = await import('/js/core/cards.js');
+    const t = await import('/js/core/templates.js');
+    for (const [name, svg] of files) await api.writeText(`${dir}/${name}`, svg);
+    t.setFieldText('title', '<b>Smoke</b> Drake');
+    await c.addRows([
+      { t: 'Smoke Élan' }, { t: 'Smoke Owned', a: `${dir}/other.svg` }, { t: 'smoke, drake' }, { t: 'Smoke Alone' },
+    ], { t: 'title', a: 'art' }, (path) => ({ path }));
+  }, {
+    dir: fillDir,
+    files: [['01-smoke-drake.svg', fillSwatch('#ff0000')], ['02-smoke-elan.svg', fillSwatch('#00ff00')],
+      ['03-smoke-owned.svg', fillSwatch('#0000ff')], ['other.svg', fillSwatch('#ffff00')], ['stray.svg', fillSwatch('#00ffff')]],
+  });
+  await page.click('[data-card-action="pictures"]');
+  await page.waitForFunction(() => document.querySelector('[data-picture$="stray.svg"]'), null, { timeout: 5000 }).catch(() => {});
+  await page.selectOption('#picturesMode', 'match').catch(() => {});
+  const fillState = () => page.evaluate((dir) => ({
+    rows: ['01-smoke-drake', '02-smoke-elan', '03-smoke-owned', 'other', 'stray'].map((n) => {
+      const row = document.querySelector(`[data-picture="${dir}/${n}.svg"]`)?.closest('.picture-row');
+      return `${row?.querySelector('input').checked ? '+' : '-'}${row?.querySelector('.picture-name').textContent}`;
+    }).join(' | '),
+    button: document.querySelector('#modalFoot .btn.primary')?.textContent,
+  }), fillDir);
+  const fillFirst = await fillState();
+  await page.check('#picturesReplace').catch(() => {});
+  await page.check(`[data-picture="${fillDir}/03-smoke-owned.svg"]`).catch(() => {});
+  const fillReplace = await fillState();
+  await page.screenshot({ path: 'smoke-pictures-match.png' });
+  await page.uncheck('#picturesReplace').catch(() => {});
+  check('the pictures dialog says which card each picture goes on, and ticks those with one',
+    fillFirst.rows === '+→ cards 1, 4 | +→ card 2 | -card 3 has other art | -no card of that name | -no card of that name' &&
+      fillFirst.button === 'Place 2 pictures' &&
+      fillReplace.rows.includes('+→ card 3') && fillReplace.button === 'Place 3 pictures',
+    JSON.stringify({ fillFirst, fillReplace }));
+
+  await page.click('#modalFoot .btn.primary', { timeout: 3000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector('#modalRoot').hidden, null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  // Drawn, not only recorded: the middle of the art window on every card.
+  const fillDrawn = await page.evaluate(async (dir) => {
+    const c = await import('/js/core/cards.js');
+    const { editor, state } = window.TCGForge;
+    const box = editor.findBySlot('art')[0].tcgArtBox;
+    const art = c.syncActive().map((card) => (card.values.art || '-').replace(`${dir}/`, ''));
+    const dirty = state.dirty;
+    const seen = [];
+    for (const url of await c.renderCards({ multiplier: 1 })) {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const canvas = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const [r, g, b] = ctx.getImageData(box.left + box.width / 2, box.top + box.height / 2, 1, 1).data;
+      seen.push([r, g, b].map((v) => (v > 200 ? 1 : v < 60 ? 0 : 'x')).join(''));
+    }
+    return { art: art.join(), dirty, seen: seen.slice(0, 4).join(' ') };
+  }, fillDir).catch((err) => ({ error: err.message }));
+  check('matched pictures are on their cards, cards with art keep it, and every card is drawn so',
+    fillDrawn.art === '01-smoke-drake.svg,02-smoke-elan.svg,other.svg,01-smoke-drake.svg,-' && fillDrawn.dirty &&
+      fillDrawn.seen === '100 010 110 100', JSON.stringify(fillDrawn));
+
+  // Replacing art drops the old picture's framing, and leaves other cards alone.
+  const fillFraming = await page.evaluate(async (dir) => {
+    const c = await import('/js/core/cards.js');
+    const cards = c.cardList();
+    cards[1].framing = { art: { zoom: 2 } };
+    cards[2].framing = { art: { zoom: 2 } };
+    const done = await c.placePictures([
+      { picture: `${dir}/03-smoke-owned.svg`, file: '03-smoke-owned.svg' },
+      { picture: `${dir}/stray.svg`, file: 'smoke owned.svg' },
+    ], { artSlot: 'art', nameSlot: 'title', replace: true });
+    return { done, art: cards[2].values.art.split('/').pop(), own: cards.map((k) => (k.framing ? 'z' : '-')).join('') };
+  }, fillDir).catch((err) => ({ error: err.message }));
+  check('a replaced picture starts unframed, and the first of two with one name is used',
+    fillFraming.done?.cards === 1 && fillFraming.art === '03-smoke-owned.svg' && fillFraming.own === '-z---',
+    JSON.stringify(fillFraming));
+  await keptTemplate();
+  await trashAll([fillDir]);
 
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();

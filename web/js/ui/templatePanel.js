@@ -1,6 +1,6 @@
 /* Template browser: list, load, and save the current card as a template. */
 
-import { $, activatable, el, on } from '../util/dom.js';
+import { $, activatable, drawBetweenPresses, el, on } from '../util/dom.js';
 import { bus, EVT } from '../util/bus.js';
 import { api } from '../core/api.js';
 import { state } from '../core/state.js';
@@ -12,8 +12,10 @@ import { confirmDialog, openModal, toast } from './dialogs.js';
 
 let templates = [];
 let query = '';
+let render = draw;
 
 export function initTemplatePanel() {
+  render = drawBetweenPresses($('#templateList'), draw);
   on($('#templateSearch'), 'input', (e) => {
     query = e.target.value.toLowerCase();
     render();
@@ -43,7 +45,7 @@ export async function refresh() {
   render();
 }
 
-function render() {
+function draw() {
   const list = $('#templateList');
   if (!list) return;
   // Loading a template redraws this list; a keyboard user who loaded it from

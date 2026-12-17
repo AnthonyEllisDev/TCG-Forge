@@ -81,7 +81,7 @@ export function initShortcuts() {
           openBatchDialog();
           return;
         case 'p':
-          if (typing) return;
+          // From a text box too, or the browser prints the whole page.
           e.preventDefault();
           openPrintDialog();
           return;

@@ -53,16 +53,50 @@ function availableSlots() {
   return Array.from(new Set([...fromTemplate, ...fromCanvas]));
 }
 
-/** Match a spreadsheet column to a slot: exact id, then label-ish, then contains. */
-function guessSlot(column, slots) {
+/**
+ * Match the columns of `wanted` to slots: the same name first, then one name
+ * inside the other. A slot goes to one column. "subtitle" contains "title",
+ * and matched on its own it took the slot from the title column beside it; so
+ * a slot some column is named after is never guessed for another, even when
+ * the user has set that column to ignore. `kept` are slots already in use.
+ */
+function guessSlots(wanted, slots, kept = []) {
+  const plain = (name) => name.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  const taken = new Set(kept);
+  const out = {};
   // `_id`, `_qty`… are the app's own bookkeeping, never a slot.
-  if (column.trim().startsWith('_')) return '-';
-  const key = column.trim().toLowerCase().replace(/[\s_-]+/g, '');
-  const normalised = slots.map((slot) => [slot, slot.toLowerCase().replace(/[\s_-]+/g, '')]);
-  const exact = normalised.find(([, s]) => s === key);
-  if (exact) return exact[0];
-  const partial = normalised.find(([, s]) => s.includes(key) || key.includes(s));
-  return partial ? partial[0] : '-';
+  const usable = (column) => !column.trim().startsWith('_') && plain(column);
+  const named = new Set(table.columns.filter(usable).map(plain));
+  for (const column of wanted) {
+    out[column] = '-';
+    if (!usable(column)) continue;
+    const exact = slots.find((slot) => plain(slot) === plain(column) && !taken.has(slot));
+    if (!exact) continue;
+    out[column] = exact;
+    taken.add(exact);
+  }
+  for (const column of wanted) {
+    if (out[column] !== '-' || !usable(column)) continue;
+    const key = plain(column);
+    const near = slots.find((slot) => !taken.has(slot) && !named.has(plain(slot)) &&
+      (plain(slot).includes(key) || key.includes(plain(slot))));
+    if (!near) continue;
+    out[column] = near;
+    taken.add(near);
+  }
+  return out;
+}
+
+/** Slots the user has given more than one column; the last one fills them. */
+function describeClashes() {
+  const bySlot = new Map();
+  for (const column of table.columns) {
+    const slot = mapping[column];
+    if (slot && slot !== '-') bySlot.set(slot, [...(bySlot.get(slot) || []), column]);
+  }
+  return [...bySlot].filter(([, columns]) => columns.length > 1)
+    .map(([slot, columns]) => `“${slot}” gets ${columns.map((c) => `“${c}”`).join(' and ')}; the last one wins.`)
+    .join(' ');
 }
 
 function setStatus(message, kind = '') {
@@ -302,9 +336,8 @@ function loadData(text, filename, slots) {
 
   table = parsed;
   sourceName = filename;
-  mapping = {};
   ignored = new Set();
-  for (const column of table.columns) mapping[column] = guessSlot(column, slots);
+  mapping = guessSlots(table.columns, slots);
   qtyChoice = guessQtyColumn(table.columns, slotColumns());
 
   showTable(slots);
@@ -329,11 +362,9 @@ function showTable(slots) {
   // choice, not a gap to fill: guessing it again put an ignored column back
   // into every card on the next opening.
   const available = new Set(slots);
-  for (const column of table.columns) {
-    if (!ignored.has(column) && !available.has(mapping[column])) {
-      mapping[column] = guessSlot(column, slots);
-    }
-  }
+  const open = table.columns.filter((column) => !ignored.has(column) && !available.has(mapping[column]));
+  const kept = table.columns.filter((column) => !open.includes(column)).map((column) => mapping[column]);
+  Object.assign(mapping, guessSlots(open, slots, kept));
   if (!table.columns.includes(qtyChoice)) qtyChoice = guessQtyColumn(table.columns, slotColumns());
 
   nodes.summary.textContent =
@@ -343,10 +374,12 @@ function showTable(slots) {
 
   const mapped = Object.values(mapping).filter((s) => s && s !== '-').length;
   const copies = qtyChoice ? totalCopies() : 0;
+  const clashes = describeClashes();
   setStatus(
     `${mapped} of ${table.columns.length} columns matched a slot automatically.` +
-      (qtyChoice ? ` Quantities from “${qtyChoice}”: ${copies} cards in the deck.` : ''),
-    mapped ? '' : 'warn'
+      (qtyChoice ? ` Quantities from “${qtyChoice}”: ${copies} cards in the deck.` : '') +
+      (clashes ? ` ${clashes}` : ''),
+    mapped && !clashes ? '' : 'warn'
   );
 }
 
@@ -385,6 +418,8 @@ function renderMapping(slots) {
       mapping[column] = select.value;
       if (select.value === '-') ignored.add(column);
       else ignored.delete(column);
+      const clashes = describeClashes();
+      setStatus(clashes || 'Columns mapped.', clashes ? 'warn' : '');
     });
 
     const sample = String(table.rows[0]?.[column] ?? '').slice(0, 40);

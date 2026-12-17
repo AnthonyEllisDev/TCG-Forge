@@ -37,7 +37,7 @@ it sits in its window is each card's own — see
 | **‹ / ›**, Page Up / Page Down | previous / next card |
 | **+ Card** | an empty card after this one: every text slot blank, every art slot back to its placeholder |
 | **Duplicate** | a copy of this card after it — the quickest way to start a card that shares most of its words (a footer, a type line) |
-| **Pictures…** | a card for each of a set of pictures — see [Cards from a folder of pictures](#cards-from-a-folder-of-pictures) |
+| **Pictures…** | a card for each of a set of pictures, or pictures for the cards already here — see [Cards from a folder of pictures](#cards-from-a-folder-of-pictures) and [Pictures for the cards you have](#pictures-for-the-cards-you-have) |
 | **⇠ / ⇢** | move this card earlier or later in the list |
 | **Delete** | remove this card, after asking. The last card cannot be deleted |
 | **Copies** | how many of this card the deck wants — see below |
@@ -277,6 +277,32 @@ shown. Nothing is rendered; they are ordinary cards, framed and edited like any
 other, and **Save as CSV** then gives a spreadsheet with the art column filled
 in, ready for the words. Like rows added from a spreadsheet, they are not a
 step **Ctrl+Z** takes back.
+
+## Pictures for the cards you have
+
+When the words come first, the artwork arrives later, as a folder of files
+named after the cards. Open **Pictures…** and set **What to do** to *Put each
+picture on the card it is named after*.
+
+- A file goes on every card whose name reads the same. Capitals, accents,
+  punctuation, dashes and spaces do not count, so `kael-the-burned.png` is for
+  *Kael, the Burned* and `eowyn.jpg` for *Éowyn*. A number in front may be
+  there or not: `001-ember-wyrm.png` is for *Ember Wyrm*, `7-samurai.png` for
+  *7 Samurai*. Anything else has to match in full; `ember.png` is not guessed
+  to be *Ember Wyrm*.
+- **Compare the file name with** chooses the field that holds the name.
+- Beside each picture the dialog says where it goes: `→ card 3`, `already on
+  card 3`, `card 3 has other art`, or `no card of that name`. The pictures with
+  a card to go on are ticked when you switch over.
+- Cards that have artwork keep it, unless you tick **Also replace artwork the
+  cards already have**. A new picture starts at the plain fit; the old one's
+  zoom would mean nothing on it. When two ticked files have the same name, the
+  first in the list is used.
+- **Add files…** works here too: choose the delivery from disk, and the files
+  are copied into the library and matched at once.
+
+Like relinking, this is not a step **Ctrl+Z** takes back, and the undo history
+starts afresh if the card on screen got a picture.
 
 ## Filling a project from a spreadsheet
 

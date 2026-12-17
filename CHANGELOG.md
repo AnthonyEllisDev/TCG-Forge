@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.35.0 — pictures matched to cards by name
+
+- **Artwork finds its card.** *Pictures…* in the card strip can now put each
+  picture on the card it is named after: `001-ember-wyrm.png` goes on Ember
+  Wyrm, whatever the capitals, accents or punctuation. The dialog says beside
+  each file which card it would go on before anything is placed, and cards that
+  already have art keep it unless you say otherwise. See
+  [`docs/CARDS.md`](docs/CARDS.md#pictures-for-the-cards-you-have).
+
+### Changed
+
+- `Ctrl/⌘ + P` opens the print sheet from a text box too, instead of the
+  browser's own print dialog.
+- The edges of the side panels can be moved with the arrow keys.
+- Deleting a card while the strip is filtered shows the next match.
+
+### Fixed
+
+- **Card Fields lost letters.** Typing past sixty letters in a field the
+  template does not list rebuilt the form and dropped the caret; typing in a
+  one-line field removed its line breaks; and words typed while an undo was
+  loading a picture stayed in the box but not on the card.
+- **A click on a card or a template was ignored** when it came straight after
+  renaming the project, and sometimes just after typing.
+- **Dismissing the Open dialog while a project was being read** let the card be
+  edited, and the project then replaced those edits without asking. The dialog
+  stays up until the project is open. A name still being typed at `Ctrl+O`
+  counts as an unsaved change.
+- **A question that came up late took the place of the dialog on screen** —
+  over a running batch, with no way left to stop it. It waits its turn.
+- **Two spreadsheet columns could be matched to one slot**: `subtitle` took
+  over from `title`, and `art credit` from `art`. A slot goes to the column
+  named after it, and giving one two columns by hand says which wins.
+- A project could pass 1000 cards through a sheet with repeated ids, and lost
+  the rest when it was opened again.
+- An import names the files it could not take, keeps the others, and refuses
+  types the library cannot show rather than reporting them imported.
+- The Zoom slider follows an undo while it has the focus; Card Fields shows the
+  labels of the project that was opened; a double click on **Export** writes
+  one file; ⟳ in the Asset Library says when it fails.
+- Stepping to the last card, undoing to the first step or clearing art from the
+  keyboard no longer throws the focus back to the top of the page.
+
 ## 0.34.0 — see-through colours
 
 - **Every colour in Properties has its own opacity.** A percent box beside the

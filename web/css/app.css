@@ -90,7 +90,7 @@
   position: relative;
   transition: background 0.15s ease;
 }
-.splitter:hover, .splitter.dragging { background: var(--accent); }
+.splitter:hover, .splitter.dragging, .splitter:focus-visible { background: var(--accent); outline: none; }
 
 .panel { background: var(--bg-panel); border-bottom: 1px solid var(--line); }
 .panel-head {
@@ -522,6 +522,7 @@
 .picture-row img { flex: none; width: 40px; height: 40px; object-fit: cover; border-radius: 3px; }
 .picture-file, .picture-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picture-name { color: var(--text); }
+.picture-name.none { color: var(--text-faint); }
 .picture-used { flex: none; font-size: var(--fs-xs); color: var(--text-faint); }
 
 .icon-palette { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }

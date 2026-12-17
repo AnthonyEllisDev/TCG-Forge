@@ -1,5 +1,6 @@
 /*
- * Card names from picture file names: "ember-wyrm.png" is Ember Wyrm.
+ * Card names from picture file names — "ember-wyrm.png" is Ember Wyrm — and
+ * back: which card a picture is named after.
  */
 
 const spaced = (file) => String(file || '')
@@ -24,4 +25,25 @@ export function namesFromFiles(files) {
     if (words !== words.toLowerCase()) return words;
     return words.replace(/(^|\s)(\p{L})/gu, (_, gap, letter) => gap + letter.toUpperCase());
   });
+}
+
+/**
+ * A name as it is compared: letters and digits only, small, without accents.
+ * A file name cannot hold a colon or a question mark, and few people type the
+ * comma in "Kael, the Burned" or the accent in "Éowyn" into one.
+ */
+export const nameKey = (words) => String(words ?? '')
+  .normalize('NFKD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+
+/**
+ * The names a file may be the picture of, likeliest first: its own, and its
+ * own without a number in front ("001-ember-wyrm"). Unlike a list of new
+ * names, a match can be tried both ways — the cards say which is meant.
+ */
+export function fileNameKeys(file) {
+  const name = spaced(file);
+  return [...new Set([nameKey(name), nameKey(name.replace(LEADING_NUMBER, ''))])].filter(Boolean);
 }

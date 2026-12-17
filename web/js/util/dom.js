@@ -47,6 +47,58 @@ export function activatable(node, handler, { role = 'button', label = null } = {
   return node;
 }
 
+/**
+ * Disable a button without dropping the keyboard. A focused button that is
+ * disabled loses the focus to the page, so stepping to the last card threw
+ * the next Tab back to the top. While the keyboard is on it the button only
+ * says it is disabled; it becomes so when the focus moves on. Its action has
+ * to be harmless at that point, since Enter still reaches it.
+ */
+export function setDisabled(node, disabled) {
+  if (!node) return;
+  const said = node.getAttribute('aria-disabled') === 'true';
+  if (disabled && node === document.activeElement && node.matches(':focus-visible')) {
+    if (said) return;
+    node.setAttribute('aria-disabled', 'true');
+    node.addEventListener('blur', () => {
+      if (node.getAttribute('aria-disabled') !== 'true') return;
+      node.removeAttribute('aria-disabled');
+      node.disabled = true;
+    }, { once: true });
+    return;
+  }
+  if (said) node.removeAttribute('aria-disabled');
+  node.disabled = !!disabled;
+}
+
+/**
+ * Wrap a list's `draw` so it waits while the mouse is down in the list. A
+ * press takes the focus from a text box, whose change can redraw the list
+ * before the button comes up; the row pressed is then gone and the browser
+ * reports no click at all.
+ */
+export function drawBetweenPresses(host, draw) {
+  let pressed = false;
+  let owed = false;
+  on(host, 'pointerdown', () => { pressed = true; });
+  const release = () => {
+    if (!pressed) return;
+    // The click is reported straight after the release.
+    setTimeout(() => {
+      pressed = false;
+      if (!owed) return;
+      owed = false;
+      draw();
+    }, 0);
+  };
+  on(window, 'pointerup', release);
+  on(window, 'pointercancel', release);
+  return () => {
+    if (pressed) owed = true;
+    else draw();
+  };
+}
+
 export const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 export const round = (value, places = 2) => {

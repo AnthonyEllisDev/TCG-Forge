@@ -2,7 +2,7 @@
  * Top bar, card setup, insert tools, view toolbar and status bar wiring.
  */
 
-import { $, $$, activatable, el, isHex, on, slugify, toHex } from '../util/dom.js';
+import { $, $$, activatable, el, isHex, on, setDisabled, slugify, toHex } from '../util/dom.js';
 import { bus, EVT } from '../util/bus.js';
 import { api } from '../core/api.js';
 import { assets } from '../core/assets.js';
@@ -99,8 +99,12 @@ async function mayReplace(target) {
 export async function handleSave() {
   commitProjectName();
   try {
-    if (!state.project.path && !(await mayReplace(projectTarget()))) return;
-    const res = await saveProject({});
+    const { opened } = state.project;
+    const path = state.project.path || projectTarget();
+    if (!state.project.path && !(await mayReplace(path))) return;
+    // The answer was about this project, and this file.
+    if (state.project.opened !== opened) return;
+    const res = await saveProject({ path });
     toast(res.saved === 'workspace' ? `Saved to ${res.path}` : 'Downloaded project file.', 'ok');
   } catch (err) {
     toast(`Save failed: ${err.message}`, 'err');
@@ -116,8 +120,10 @@ async function handleSaveAs() {
     hint: api.online ? 'Saved into workspace/projects as a .json file.' : 'Downloaded to your browser downloads folder.',
   });
   if (!name) return;
+  const { opened } = state.project;
   try {
     if (!(await mayReplace(projectTarget(name)))) return;
+    if (state.project.opened !== opened) return;
     const res = await saveProject({ name, path: null });
     $('#projectName').value = state.project.name;
     toast(res.saved === 'workspace' ? `Saved to ${res.path}` : 'Downloaded project file.', 'ok');
@@ -127,6 +133,8 @@ async function handleSaveAs() {
 }
 
 export async function openProjectDialog() {
+  // Ctrl+O can arrive while the name is still being typed.
+  commitProjectName();
   // New and "load template" both ask first; opening a project replaces the
   // canvas just as completely, and used to do it without a word.
   if (state.dirty) {
@@ -143,6 +151,25 @@ export async function openProjectDialog() {
   const list = el('div', { class: 'list' });
   body.append(list);
 
+  // The question above was asked before the file was read. Until the project
+  // is open the dialog stays up, or the card could be edited again meanwhile
+  // and the edit replaced without a word.
+  let opening = false;
+  const openWith = async (read, failed) => {
+    if (opening) return;
+    opening = true;
+    try {
+      const { name, missingArt } = await read();
+      $('#projectName').value = state.project.name;
+      close();
+      toastOpened(name, missingArt);
+    } catch (err) {
+      toast(`${failed}: ${err.message}`, 'err');
+    } finally {
+      opening = false;
+    }
+  };
+
   const fileInput = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
   body.append(
     el('div', { class: 'btn-row' }, [
@@ -154,21 +181,19 @@ export async function openProjectDialog() {
 
   on(fileInput, 'change', async () => {
     const file = fileInput.files?.[0];
+    // Cleared, so the same file can be chosen again once it is put right.
+    fileInput.value = '';
     if (!file) return;
-    try {
+    await openWith(async () => {
       const data = JSON.parse(await file.text());
-      const { missingArt } = await openProjectData(data);
-      $('#projectName').value = state.project.name;
-      close();
-      toastOpened(file.name, missingArt);
-    } catch (err) {
-      toast(`Could not open file: ${err.message}`, 'err');
-    }
+      return { name: file.name, ...(await openProjectData(data)) };
+    }, 'Could not open file');
   });
 
-  let close = openModal({
+  const close = openModal({
     title: 'Open project',
     body,
+    canClose: () => !opening || 'Opening the project — a moment.',
     buttons: [{ label: 'Close', onClick: (c) => c() }],
   });
 
@@ -188,16 +213,10 @@ export async function openProjectDialog() {
         el('div', { class: 'li-title', text: project.name }),
         el('div', { class: 'li-sub', text: `${project.path} · ${project.modified.replace('T', ' ').replace('+00:00', ' UTC')}` }),
       ]);
-      const open = async () => {
-        try {
-          const { missingArt } = await openProjectPath(project.path);
-          $('#projectName').value = state.project.name;
-          close();
-          toastOpened(project.name, missingArt);
-        } catch (err) {
-          toast(`Could not open: ${err.message}`, 'err');
-        }
-      };
+      const open = () => openWith(
+        async () => ({ name: project.name, ...(await openProjectPath(project.path)) }),
+        'Could not open'
+      );
       on(item, 'click', open);
       activatable(item, open, { label: `Open ${project.name}` });
       list.append(item);
@@ -288,6 +307,7 @@ export function openExportDialog() {
     el('p', { class: 'hint', text: 'Print tip: 300 dpi at 2.5 × 3.5 in is 750 × 1050 px. Export at 1× if your card is already sized for print.' }),
   ]);
 
+  let exporting = false;
   openModal({
     title: 'Export card',
     body,
@@ -300,6 +320,9 @@ export function openExportDialog() {
         label: 'Export',
         primary: true,
         onClick: async (close) => {
+          // A double click is one export, not two files.
+          if (exporting) return;
+          exporting = true;
           try {
             state.set('lastExportScale', Number(scale.value));
             const bleedMm = readBleed(bleed);
@@ -333,6 +356,8 @@ export function openExportDialog() {
             }
           } catch (err) {
             toast(`Export failed: ${err.message}`, 'err');
+          } finally {
+            exporting = false;
           }
         },
       },
@@ -622,8 +647,8 @@ function bindStatus() {
   });
 
   bus.on(EVT.HISTORY, (status) => {
-    $$('[data-action="undo"]').forEach((b) => (b.disabled = !status.canUndo));
-    $$('[data-action="redo"]').forEach((b) => (b.disabled = !status.canRedo));
+    $$('[data-action="undo"]').forEach((b) => setDisabled(b, !status.canUndo));
+    $$('[data-action="redo"]').forEach((b) => setDisabled(b, !status.canRedo));
   });
 }
 

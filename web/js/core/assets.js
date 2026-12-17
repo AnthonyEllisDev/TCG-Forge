@@ -27,6 +27,10 @@ export const BUILTIN_FONTS = [
   'system-ui',
 ];
 
+/* What the server lists from the asset folders. A file of any other kind is
+   copied there but never shown, so an import of one has to say so. */
+const LISTED = /\.(png|jpe?g|webp|gif|svg|avif|bmp|ttf|otf|woff2?)$/i;
+
 class AssetLibrary {
   constructor() {
     this.index = {
@@ -40,17 +44,24 @@ class AssetLibrary {
     this.customFonts = new Map(); // family -> {family, path, source}
   }
 
-  async refresh() {
+  /**
+   * Read the library again. A failure keeps what was listed before; with
+   * `strict` it is also thrown, for a caller that has someone to tell.
+   */
+  async refresh({ strict = false } = {}) {
+    let failed = null;
     if (api.online) {
       try {
         const index = await api.listAssets();
         this.index = { ...this.index, ...index };
       } catch (err) {
         console.warn('[assets] refresh failed', err);
+        failed = err;
       }
     }
     await this.registerFonts();
     bus.emit(EVT.ASSETS, this.index);
+    if (strict && failed) throw failed;
     return this.index;
   }
 
@@ -151,43 +162,48 @@ class AssetLibrary {
    */
   async importFiles(fileList, category = 'art') {
     const results = [];
-    for (const file of Array.from(fileList)) {
-      const isFont = /\.(ttf|otf|woff2?)$/i.test(file.name);
-      // The fonts folder only lists font files, so a picture sent there from
-      // the Fonts tab was written to disk and never seen again.
-      const targetCategory = isFont ? 'fonts' : category === 'fonts' ? 'art' : category;
+    try {
+      for (const file of Array.from(fileList)) {
+        const isFont = /\.(ttf|otf|woff2?)$/i.test(file.name);
+        // The fonts folder only lists font files, so a picture sent there from
+        // the Fonts tab was written to disk and never seen again.
+        const targetCategory = isFont ? 'fonts' : category === 'fonts' ? 'art' : category;
 
-      if (api.online) {
-        const dataURL = await fileToDataURL(file);
-        const res = await api.uploadAsset({
-          category: targetCategory,
-          filename: file.name,
-          dataURL,
-        });
-        results.push({ ...res, name: file.name, category: targetCategory });
-      } else if (isFont) {
-        const family = await this.registerFontFromFile(file);
-        results.push({ name: file.name, family, local: true, category: targetCategory });
-      } else {
-        // Never a blob: URL. The library feeds the canvas, the canvas feeds the
-        // project file, and a blob: URL dies with the tab — the artwork would
-        // simply be gone on reopen with nothing to say why.
-        const url = await fileToDataURL(file);
-        const entry = {
-          name: file.name.replace(/\.[^.]+$/, ''),
-          file: file.name,
-          path: null,
-          url,
-          group: 'session',
-          size: file.size,
-          local: true,
-          category: targetCategory,
-        };
-        this.index[targetCategory] = [entry, ...(this.index[targetCategory] || [])];
-        results.push(entry);
+        if (api.online) {
+          if (!LISTED.test(file.name)) throw new Error('not a picture or font type the library can show');
+          const dataURL = await fileToDataURL(file);
+          const res = await api.uploadAsset({
+            category: targetCategory,
+            filename: file.name,
+            dataURL,
+          });
+          results.push({ ...res, name: file.name, category: targetCategory });
+        } else if (isFont) {
+          const family = await this.registerFontFromFile(file);
+          results.push({ name: file.name, family, local: true, category: targetCategory });
+        } else {
+          // Never a blob: URL. The library feeds the canvas, the canvas feeds the
+          // project file, and a blob: URL dies with the tab — the artwork would
+          // simply be gone on reopen with nothing to say why.
+          const url = await fileToDataURL(file);
+          const entry = {
+            name: file.name.replace(/\.[^.]+$/, ''),
+            file: file.name,
+            path: null,
+            url,
+            group: 'session',
+            size: file.size,
+            local: true,
+            category: targetCategory,
+          };
+          this.index[targetCategory] = [entry, ...(this.index[targetCategory] || [])];
+          results.push(entry);
+        }
       }
+    } finally {
+      // Files copied before one that failed are in the folder all the same.
+      await this.refresh();
     }
-    await this.refresh();
     return results;
   }
 }

@@ -45,6 +45,32 @@ function applyDockWidths() {
 function makeSplitter(node, side) {
   if (!node) return;
   let dragging = false;
+  const key = side === 'left' ? 'dockLeft' : 'dockRight';
+  const [min, max] = side === 'left' ? [220, 520] : [240, 560];
+
+  const resize = (width) => {
+    state.settings[key] = Math.round(clamp(width, min, max));
+    applyDockWidths();
+    node.setAttribute('aria-valuenow', String(state.settings[key]));
+  };
+
+  node.tabIndex = 0;
+  node.setAttribute('role', 'separator');
+  node.setAttribute('aria-orientation', 'vertical');
+  node.setAttribute('aria-label', side === 'left' ? 'Width of the left panels' : 'Width of the right panels');
+  node.setAttribute('aria-valuemin', String(min));
+  node.setAttribute('aria-valuemax', String(max));
+  node.setAttribute('aria-valuenow', String(state.settings[key]));
+  node.addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    // Left and right move the bar, not the layer selected on the card.
+    e.preventDefault();
+    e.stopPropagation();
+    resize(state.settings[key] + step * (side === 'left' ? 1 : -1) * (e.shiftKey ? 50 : 10));
+    state.saveSettings();
+    editor.fitToWindow();
+  });
 
   node.addEventListener('pointerdown', (e) => {
     dragging = true;
@@ -55,13 +81,7 @@ function makeSplitter(node, side) {
 
   node.addEventListener('pointermove', (e) => {
     if (!dragging) return;
-    const width =
-      side === 'left'
-        ? clamp(e.clientX, 220, 520)
-        : clamp(window.innerWidth - e.clientX, 240, 560);
-    if (side === 'left') state.settings.dockLeft = Math.round(width);
-    else state.settings.dockRight = Math.round(width);
-    applyDockWidths();
+    resize(side === 'left' ? e.clientX : window.innerWidth - e.clientX);
   });
 
   const stop = () => {

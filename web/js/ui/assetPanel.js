@@ -16,14 +16,20 @@ import { openModal, toast } from './dialogs.js';
 let category = 'frames';
 let query = '';
 
+/** Which folder is showing, for the eye and for a screen reader. */
+function markTab(tab, active) {
+  tab.classList.toggle('active', active);
+  tab.setAttribute('aria-pressed', String(active));
+}
+
 export function initAssetPanel() {
   category = state.settings.assetCategory || 'frames';
   $$('#assetTabs .tab').forEach((tab) => {
-    tab.classList.toggle('active', tab.dataset.cat === category);
+    markTab(tab, tab.dataset.cat === category);
     on(tab, 'click', () => {
       category = tab.dataset.cat;
       state.set('assetCategory', category);
-      $$('#assetTabs .tab').forEach((t) => t.classList.toggle('active', t === tab));
+      $$('#assetTabs .tab').forEach((t) => markTab(t, t === tab));
       render();
     });
   });
@@ -41,16 +47,29 @@ export function initAssetPanel() {
   });
 
   on($('#assetFileInput'), 'change', async (e) => {
-    const files = e.target.files;
-    if (!files?.length) return;
-    try {
-      const imported = await assets.importFiles(files, category);
-      const into = [...new Set(imported.map((item) => item.category || category))].join(' and ');
-      toast(`Imported ${imported.length} file${imported.length === 1 ? '' : 's'} into ${into}.`, 'ok');
-    } catch (err) {
-      toast(`Import failed: ${err.message}`, 'err');
-    }
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
+    if (!files.length) return;
+    const target = category;
+    const imported = [];
+    const failed = [];
+    // One at a time, so a file that cannot be copied is named and does not
+    // take the ones after it along.
+    for (const file of files) {
+      try {
+        imported.push(...(await assets.importFiles([file], target)));
+      } catch (err) {
+        failed.push(`${file.name} (${err.message})`);
+      }
+    }
+    const into = [...new Set(imported.map((item) => item.category || target))].join(' and ');
+    const done = imported.length ? `Imported ${imported.length} file${imported.length === 1 ? '' : 's'} into ${into}.` : '';
+    if (failed.length) {
+      const named = failed.slice(0, 3).join(', ') + (failed.length > 3 ? ` and ${failed.length - 3} more` : '');
+      toast(`${done ? `${done} ` : ''}Could not import ${named}.`, 'err', 7000);
+    } else {
+      toast(done, 'ok');
+    }
     render();
   });
 
@@ -60,7 +79,11 @@ export function initAssetPanel() {
 }
 
 export async function refresh() {
-  await assets.refresh();
+  try {
+    await assets.refresh({ strict: true });
+  } catch (err) {
+    toast(`Could not read the asset folders: ${err.message}`, 'err');
+  }
   render();
 }
 

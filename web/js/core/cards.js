@@ -31,7 +31,7 @@ import { history } from './history.js';
 import { applyRow, isRendering, runBatch, toCSV } from './batch.js';
 import { collapseIcons, expandIcons } from './icons.js';
 import { plainText } from './markup.js';
-import { namesFromFiles } from './fileNames.js';
+import { fileNameKeys, nameKey, namesFromFiles } from './fileNames.js';
 import { readQuantity } from './printSheet.js';
 import { SET_LIST_FILE, setListHTML } from './setList.js';
 import {
@@ -45,7 +45,10 @@ import {
 import { OVERRIDE_KEYS, overrideKeysFor, revertToLayout } from './objects.js';
 import { slugify, uid } from '../util/dom.js';
 
-/** A project holding more than this is almost certainly a mistyped import. */
+/**
+ * A project holding more than this is almost certainly a mistyped import, so
+ * adding cards stops here. A file that already holds more is read whole.
+ */
 export const MAX_CARDS = 1000;
 
 /* ------------------------------------------------------------------ list -- */
@@ -639,16 +642,7 @@ export async function relinkArt(from, to) {
     if (index === active) redraw = true;
   });
   if (!changed) return 0;
-  if (redraw) {
-    let finish;
-    switching = new Promise((done) => { finish = done; });
-    try {
-      await showCard(active, cards);
-    } finally {
-      switching = null;
-      finish();
-    }
-  }
+  if (redraw) await redrawActive(cards);
   state.setDirty(true);
   bus.emit(EVT.CARDS, cards);
   return changed;
@@ -858,6 +852,21 @@ async function showCard(index, cards) {
   return Object.values(failed);
 }
 
+/**
+ * Draw the card on screen again from its record. The canvas is the truth for
+ * that card, so a value written into its record means nothing until then.
+ */
+async function redrawActive(cards) {
+  let finish;
+  switching = new Promise((done) => { finish = done; });
+  try {
+    await showCard(state.project.activeCard, cards);
+  } finally {
+    switching = null;
+    finish();
+  }
+}
+
 /** Add a card after the one on screen — empty, or a copy of it — and show it. */
 export async function addCard({ copy = false } = {}) {
   // A copy taken while the card's picture is still loading had the old one.
@@ -940,9 +949,11 @@ export async function addRows(rows, mapping, resolve, { qtyColumn = '' } = {}) {
   while (!isSettled()) await settled();
   const cards = syncActive();
   const byId = new Map(cards.map((card) => [card.id, card]));
-  const fresh = rows.filter((row) => !byId.has(String(row[ID_COLUMN] ?? '').trim()));
-  if (cards.length + fresh.length > MAX_CARDS) {
-    throw new Error(`that would make ${cards.length + fresh.length} cards — a project holds at most ${MAX_CARDS}`);
+  // Only the first row with a card's id updates it; a repeat is a new card.
+  const updates = new Set(rows.map((row) => String(row[ID_COLUMN] ?? '').trim()).filter((id) => byId.has(id)));
+  const total = cards.length + rows.length - updates.size;
+  if (total > MAX_CARDS && total > cards.length) {
+    throw new Error(`that would make ${total} cards — a project holds at most ${MAX_CARDS}`);
   }
   const kinds = slotKinds();
   const missing = new Set();
@@ -1002,19 +1013,7 @@ export async function addRows(rows, mapping, resolve, { qtyColumn = '' } = {}) {
       added += 1;
     }
   }
-  const active = state.project.activeCard;
-  if (touched.has(cards[active].id)) {
-    // The canvas is the truth for the card on screen, so a new value in its
-    // record means nothing until the card is drawn from it again.
-    let finish;
-    switching = new Promise((done) => { finish = done; });
-    try {
-      await showCard(active, cards);
-    } finally {
-      switching = null;
-      finish();
-    }
-  }
+  if (touched.has(cards[state.project.activeCard].id)) await redrawActive(cards);
   if (added || touched.size) state.setDirty(true);
   bus.emit(EVT.CARDS, cards);
   return { added, updated: touched.size, missing: [...missing] };
@@ -1032,6 +1031,78 @@ export async function addPictureCards(pictures, { artSlot, nameSlot = '' } = {})
   const mapping = { picture: artSlot, ...(nameSlot ? { name: nameSlot } : {}) };
   const { added } = await addRows(rows, mapping, (picture) => ({ path: picture }));
   return added;
+}
+
+/**
+ * Which cards each picture belongs to, by name: `[{picture, file, cards, kept,
+ * shown}]` for the `[{picture, file}]` given, in the same order. A picture
+ * belongs to every card whose words in `nameSlot` read as its file name does
+ * (core/fileNames.js), so two printings of a card get the same art. Places in
+ * the strip are 0-based:
+ *
+ * - `cards`: the cards it would go on
+ * - `shown`: those already showing it
+ * - `kept`: those left alone, because they have other art and `replace` is
+ *   off, or because an earlier picture in the list has the same name
+ *
+ * With `alone`, each picture is judged as if it were the only one. The card on
+ * screen is read from its slots, as the filter reads it.
+ */
+export function matchPictures(pictures, { artSlot, nameSlot, replace = false, alone = false } = {}) {
+  const active = activeIndex();
+  const live = !switching && !isRendering();
+  const values = cardList().map((card, index) => (index === active && live ? captureValues() : card.values || {}));
+  const byName = new Map();
+  values.forEach((own, index) => {
+    const key = nameKey(plainText(own[nameSlot]));
+    if (key) byName.set(key, [...(byName.get(key) || []), index]);
+  });
+  const given = new Set();
+  return pictures.map(({ picture, file }) => {
+    const key = fileNameKeys(file).find((name) => byName.has(name));
+    const out = { picture, file, cards: [], shown: [], kept: [] };
+    for (const index of byName.get(key) || []) {
+      const art = values[index][artSlot];
+      if (given.has(index)) out.kept.push(index);
+      else if (art === picture) out.shown.push(index);
+      else if (art && !replace) out.kept.push(index);
+      else out.cards.push(index);
+    }
+    if (!alone) [...out.cards, ...out.shown].forEach((index) => given.add(index));
+    return out;
+  });
+}
+
+/**
+ * Put each picture on the cards it belongs to (matchPictures). A picture that
+ * replaces another starts at the cover fit, and the card on screen is drawn
+ * again if it was one of them. Returns how many pictures went on how many
+ * cards.
+ */
+export async function placePictures(pictures, options = {}) {
+  if (isRendering()) throw new Error('a render is using the card — try again when it has finished');
+  await history.settled();
+  while (!isSettled()) await settled();
+  const cards = syncActive();
+  const { artSlot } = options;
+  const placed = matchPictures(pictures, options).filter((match) => match.cards.length);
+  const changed = new Set();
+  for (const { picture, cards: places } of placed) {
+    for (const index of places) {
+      const card = cards[index];
+      card.values = { ...card.values, [artSlot]: picture };
+      if (card.framing) {
+        delete card.framing[artSlot];
+        if (!Object.keys(card.framing).length) delete card.framing;
+      }
+      changed.add(index);
+    }
+  }
+  if (!changed.size) return { pictures: 0, cards: 0 };
+  if (changed.has(state.project.activeCard)) await redrawActive(cards);
+  state.setDirty(true);
+  bus.emit(EVT.CARDS, cards);
+  return { pictures: placed.length, cards: changed.size };
 }
 
 /**
@@ -1255,7 +1326,7 @@ export function serializeCards({ onlyActive = false } = {}) {
  */
 export function loadCards(data, { missing = {} } = {}) {
   unresolved = {};
-  const list = Array.isArray(data?.cards) ? data.cards.slice(0, MAX_CARDS) : null;
+  const list = Array.isArray(data?.cards) ? data.cards : null;
   state.project.cards = list?.length
     ? list.map((card) => ({
         id: typeof card?.id === 'string' ? card.id : uid('card'),

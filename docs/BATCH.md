@@ -46,7 +46,10 @@ those same cards when the sheet comes back. See
 
 Every column is matched to a slot automatically when the names line up
 (`title` → `title`, `Rules Text` → `rules`). Fix anything it got wrong with the
-dropdowns, or set a column to *ignore*. Columns whose names start with `_`
+dropdowns, or set a column to *ignore*. A slot goes to one column: the one
+named after it, or failing that the first whose name contains it, so `subtitle`
+does not compete with `title`. If you give a slot two columns yourself, the
+dialog says so, and the last one fills it. Columns whose names start with `_`
 (such as `_id`) are the app's own bookkeeping and are never matched to a
 slot.
 

@@ -121,7 +121,7 @@ web/
         ├── tabletopPanel.js the tabletop deck sheet dialog
         ├── missingPanel.js  missing card pictures, and relinking them
         ├── cardStrip.js   the card list under the canvas
-        ├── picturesPanel.js cards made from a set of pictures
+        ├── picturesPanel.js cards from pictures, and pictures for cards
         ├── shortcuts.js   keyboard map
         ├── rulers.js      rulers, guide marks, Card Setup → Guides
         ├── recoveryPanel.js the status bar's offer of work kept by a closed session
@@ -601,6 +601,31 @@ stay behind when the copy moved.
 number is only an order when every file has one. `ui/picturesPanel.js` picks the
 pictures; what is ticked is kept by path (or data URL offline), so it survives
 changing folder.
+
+**Pictures find cards by name** (0.35.0). `fileNames.nameKey()` reduces a card's
+words to letters and digits; `fileNameKeys()` gives a file's own name and the
+same without a leading number, and the cards decide which is meant.
+`cards.matchPictures()` only reads — it returns, per picture, the cards it would
+go on, those already showing it and those that keep what they have — so the
+dialog shows exactly what `cards.placePictures()` then does. Records are
+written as a relink writes them, and `redrawActive()` draws the card on screen
+from its record again.
+
+**One dialog, and only its own close** (0.35.0). The `close` a dialog hands out
+does nothing once another dialog is up, and `confirmDialog()`/`promptDialog()`
+wait until the screen is free. After such a wait the project may have changed,
+so a save checks `state.project.opened` again before it writes. A dialog that
+replaces the project keeps itself open (`canClose`) until it has.
+
+**A box under the caret is redrawn only when the canvas changed beneath it**
+(0.35.0). Card Fields skips the focused box, except on `EVT.CARD` (an undo
+step) and when another card is on screen; keys are refused while a switch or an
+undo step is loading. A field is a text area when its words hold a line break,
+whatever the template says, but the box being typed in keeps its shape until it
+is left. Two helpers in `util/dom.js` serve every panel: `setDisabled()` keeps
+the keyboard on a button that has just run out of work, and
+`drawBetweenPresses()` holds a list's redraw while the mouse is down in it —
+the row pressed would be gone before the release, and no click reported.
 
 **The set list page is built from the rows the images were drawn from**
 (0.32.0). `exportCards({setList: true})` hands the result of `runBatch()` and

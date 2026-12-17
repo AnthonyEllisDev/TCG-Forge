@@ -12,7 +12,7 @@
  * is not saved.
  */
 
-import { $, downloadText, el, on, slugify } from '../util/dom.js';
+import { $, downloadText, drawBetweenPresses, el, on, setDisabled, slugify } from '../util/dom.js';
 import { bus, EVT } from '../util/bus.js';
 import { api } from '../core/api.js';
 import { state } from '../core/state.js';
@@ -47,8 +47,10 @@ const thumbs = new Map();   // card id -> data URL, this session only
 let busy = false;
 let thumbTimer = null;
 let filter = '';
+let render = draw;
 
 export function initCardStrip() {
+  render = drawBetweenPresses($('#cardTiles'), draw);
   on(document, 'click', (e) => {
     const action = e.target.closest('[data-card-action]')?.dataset.cardAction;
     if (action) runAction(action);
@@ -219,8 +221,11 @@ async function runAction(action) {
         danger: true,
       });
       if (!go) return;
+      // While filtering, the next card is the next one that matches.
+      const next = neighbour(1) >= 0 ? neighbour(1) : neighbour(-1);
       busy = true;
       try {
+        if (filter.trim() && next >= 0) await switchCard(next);
         await removeCard(index);
       } finally {
         busy = false;
@@ -292,7 +297,7 @@ function refreshThumb() {
   render();
 }
 
-function render() {
+function draw() {
   const host = $('#cardTiles');
   if (!host || !editor.canvas) return;
   const cards = cardList();
@@ -364,7 +369,7 @@ function render() {
     ['right', active === cards.length - 1],
   ]) {
     const button = $(`[data-card-action="${action}"]`);
-    if (button) button.disabled = disabled;
+    setDisabled(button, disabled);
   }
   const current = host.querySelector('.card-tile.active');
   current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });

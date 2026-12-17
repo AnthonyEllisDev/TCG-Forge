@@ -5,10 +5,11 @@
  * typing into labelled boxes instead of hunting for text layers on canvas.
  */
 
-import { $, el, on } from '../util/dom.js';
+import { $, el, on, setDisabled } from '../util/dom.js';
 import { bus, EVT } from '../util/bus.js';
 import { assets } from '../core/assets.js';
 import { editor } from '../core/editor.js';
+import { history } from '../core/history.js';
 import { state } from '../core/state.js';
 import {
   clearFieldImage,
@@ -40,13 +41,23 @@ import { toast } from './dialogs.js';
 import { expandTyped } from './iconPalette.js';
 
 let signature = '';
+let shownFor = null;   // the card whose words the boxes hold
 let artInput = null;
 
 export function initFieldsPanel() {
   bus.on(EVT.TEMPLATE_APPLIED, () => render(true));
   bus.on(EVT.OBJECTS, () => render(false));
   bus.on(EVT.PROJECT, () => render(false));
-  bus.on(EVT.CARDS, syncOwn);
+  bus.on(EVT.CARDS, () => {
+    syncOwn();
+    // A box is not redrawn under the caret — unless the card changed beneath
+    // it, when the next key would write the last card's words onto this one.
+    if (shownFor !== currentCardId()) syncValues(currentFields(), { force: true });
+  });
+  // An undo step announces the card setup it restored. Whatever has the focus
+  // has to follow it: a Zoom slider left at 200% jumped back there on the next
+  // arrow key.
+  bus.on(EVT.CARD, () => syncValues(currentFields(), { force: true }));
   on($('#cardOverflowSelect'), 'click', () => {
     const crowded = editor.overflowing();
     if (crowded.length) editor.select(crowded[0]);
@@ -140,6 +151,25 @@ function currentFields() {
   return Array.from(merged.values()).filter((f) => editor.findBySlot(f.id).length);
 }
 
+/**
+ * Which control a field gets. A one-line box drops line breaks, so words that
+ * have them need a text area whatever the template says. The box being typed
+ * in keeps its shape until the caret has left it.
+ */
+function shapeOf(field) {
+  if (field.type === 'image') return 'image';
+  const node = document.getElementById(`ff_${field.id}`);
+  if (node && node === document.activeElement) return node.matches('textarea') ? 'multiline' : 'text';
+  return field.type === 'multiline' || fieldValue(field.id).includes('\n') ? 'multiline' : 'text';
+}
+
+/** What the form is built from; a field's words are not part of it. */
+function signatureOf(fields) {
+  // Only a template's own placeholder: one read off the canvas is the words.
+  const described = new Map((state.project.fields || []).map((f) => [f.id, f.placeholder || '']));
+  return JSON.stringify(fields.map((f) => [f.id, shapeOf(f), f.label || '', described.get(f.id) || '']));
+}
+
 function render(force) {
   const host = $('#fieldForm');
   const hint = $('#fieldHint');
@@ -148,12 +178,16 @@ function render(force) {
   syncOwn();
   syncOverflow();
   const fields = currentFields();
-  const sig = fields.map((f) => `${f.id}:${f.type}`).join('|');
+  const sig = signatureOf(fields);
   if (!force && sig === signature) {
     syncValues(fields);
     return;
   }
   signature = sig;
+  // Mid-switch the pointer names the incoming card and the words are not its.
+  shownFor = isSwitching() ? null : currentCardId();
+  const shapes = new Map(fields.map((f) => [f.id, shapeOf(f)]));
+  const focused = host.contains(document.activeElement) ? document.activeElement : null;
   host.innerHTML = '';
 
   if (!fields.length) {
@@ -168,7 +202,7 @@ function render(force) {
     const item = el('div', { class: 'ff-item' });
     item.append(el('label', { text: field.label || field.id, for: `ff_${field.id}` }));
 
-    if (field.type === 'image') {
+    if (shapes.get(field.id) === 'image') {
       const objs = editor.findBySlot(field.id);
       const current = objs[0]?.tcgAsset;
       const row = el('div', { class: 'btn-row' }, [
@@ -198,7 +232,7 @@ function render(force) {
       item.append(row);
       item.append(framingRow(field));
       item.append(el('div', { class: 'hint', id: `ffh_${field.id}`, text: artHint(current) }));
-    } else if (field.type === 'multiline') {
+    } else if (shapes.get(field.id) === 'multiline') {
       const area = el('textarea', {
         id: `ff_${field.id}`, rows: '3', placeholder: field.placeholder || '', dataset: { iconTarget: '' },
         title: 'Ctrl+B / Ctrl+I: bold or italic words (<b>…</b>, <i>…</i>)',
@@ -206,7 +240,7 @@ function render(force) {
       area.value = fieldValue(field.id);
       guardSwitch(area, field.id);
       on(area, 'input', (e) => {
-        if (heldBySwitch(area, field.id)) return;
+        if (heldBySwitch(field.id)) return;
         expandTyped(area, e);
         setFieldText(field.id, area.value);
       });
@@ -218,7 +252,7 @@ function render(force) {
       input.value = fieldValue(field.id);
       guardSwitch(input, field.id);
       on(input, 'input', (e) => {
-        if (heldBySwitch(input, field.id)) return;
+        if (heldBySwitch(field.id)) return;
         expandTyped(input, e);
         setFieldText(field.id, input.value);
       });
@@ -227,6 +261,15 @@ function render(force) {
 
     host.append(item);
   }
+  if (focused?.id) returnFocus(focused);
+}
+
+/** Put the caret back in the box that took the place of `old`. */
+function returnFocus(old) {
+  const node = document.getElementById(old.id);
+  if (!node) return;
+  node.focus();
+  if (typeof old.selectionStart === 'number') node.setSelectionRange(old.selectionStart, old.selectionEnd);
 }
 
 /*
@@ -234,25 +277,35 @@ function render(force) {
  * card being left and the switch is about to write every slot. Typing then
  * landed on the old card's words and was wiped a moment later, so it is
  * refused for that moment and the box shows the new card once it is there.
+ * An undo step still loading its pictures is the same: it is about to put
+ * every layer back, and words typed meanwhile stayed in the box but not on
+ * the card.
  */
+const canvasTaken = () => isSwitching() || history.locked;
+
+const canvasBack = () => history.settled().then(settled);
+
 function guardSwitch(node, slot) {
   on(node, 'beforeinput', (e) => {
-    if (!isSwitching()) return;
+    if (!canvasTaken()) return;
     e.preventDefault();
-    resyncAfterSwitch(node, slot);
+    resyncAfterSwitch(slot);
   });
 }
 
 /** For input that skips `beforeinput` (the icon palette sets the value). */
-function heldBySwitch(node, slot) {
-  if (!isSwitching()) return false;
-  resyncAfterSwitch(node, slot);
+function heldBySwitch(slot) {
+  if (!canvasTaken()) return false;
+  resyncAfterSwitch(slot);
   return true;
 }
 
-function resyncAfterSwitch(node, slot) {
-  settled().then(() => {
-    if (node.isConnected) node.value = fieldValue(slot);
+function resyncAfterSwitch(slot) {
+  canvasBack().then(() => {
+    // Looked up now: the form may have been built again meanwhile, when the
+    // art slot stood empty between one card's picture and the next.
+    const node = document.getElementById(`ff_${slot}`);
+    if (node) node.value = fieldValue(slot);
   });
 }
 
@@ -282,8 +335,8 @@ function framingRow(field) {
   });
   on(zoom, 'input', () => {
     // Mid-switch the slot is about to hold the next card's picture.
-    if (isSwitching()) {
-      settled().then(() => syncFraming(slot));
+    if (canvasTaken()) {
+      canvasBack().then(() => syncFraming(slot, { force: true }));
       return;
     }
     readout.textContent = `${zoom.value}%`;
@@ -294,29 +347,30 @@ function framingRow(field) {
   return row;
 }
 
-function syncFraming(slot, nodes = null) {
-  const zoom = nodes?.zoom || document.getElementById(`ffz_${slot}`);
-  const readout = nodes?.readout || document.getElementById(`ffzo_${slot}`);
-  const refit = nodes?.refit || document.querySelector(`[data-refit-slot="${CSS.escape(slot)}"]`);
+function syncFraming(slot, { force = false, ...nodes } = {}) {
+  const zoom = nodes.zoom || document.getElementById(`ffz_${slot}`);
+  const readout = nodes.readout || document.getElementById(`ffzo_${slot}`);
+  const refit = nodes.refit || document.querySelector(`[data-refit-slot="${CSS.escape(slot)}"]`);
   if (!zoom) return;
   const target = editor.findBySlot(slot)[0];
   const placed = isPlacedArt(target);
   const framing = placed ? readFraming(target) : null;
   const percent = Math.round((framing?.zoom ?? 1) * 100);
   zoom.disabled = !placed;
-  if (zoom !== document.activeElement) {
+  if (force || zoom !== document.activeElement) {
     // A picture shrunk below the cover fit on the canvas: the slider reaches
     // down to it, so it shows where it is and steps from there.
     zoom.min = String(Math.min(MIN_ZOOM * 100, Math.floor(percent / 5) * 5));
     zoom.value = String(percent);
   }
   if (readout) readout.textContent = `${percent}%`;
-  if (refit) refit.disabled = !framing;
+  setDisabled(refit, !framing);
 }
 
 const artHint = (path) => path || 'Drop art from the Asset Library, or use Choose image.';
 
-function syncValues(fields) {
+function syncValues(fields, { force = false } = {}) {
+  if (force) shownFor = isSwitching() ? null : currentCardId();
   for (const field of fields) {
     if (field.type === 'image') {
       // Placing, clearing and switching cards all change what is in the slot
@@ -325,12 +379,12 @@ function syncValues(fields) {
       const hint = document.getElementById(`ffh_${field.id}`);
       if (hint) hint.textContent = artHint(target?.tcgAsset);
       const clear = document.querySelector(`[data-clear-slot="${CSS.escape(field.id)}"]`);
-      if (clear) clear.disabled = !isPlacedArt(target);
-      syncFraming(field.id);
+      setDisabled(clear, !isPlacedArt(target));
+      syncFraming(field.id, { force });
       continue;
     }
     const node = document.getElementById(`ff_${field.id}`);
-    if (!node || node === document.activeElement) continue;
+    if (!node || (!force && node === document.activeElement)) continue;
     const value = fieldValue(field.id);
     if (node.value !== value) node.value = value;
   }

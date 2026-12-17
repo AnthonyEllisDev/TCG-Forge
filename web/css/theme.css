@@ -247,7 +247,7 @@ input[type="checkbox"]:checked::after {
 .btn.wide { width: 100%; }
 .btn.danger:hover { background: rgba(239, 77, 90, 0.16); border-color: var(--danger); color: #ff8f98; }
 .btn.toggle.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn[disabled] { opacity: 0.45; pointer-events: none; }
+.btn[disabled], .btn[aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
 
 .btn .ico { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 

@@ -442,13 +442,14 @@ function bindShadow() {
  * A card switch is about to write the words of every field, and a slot's name
  * is what the other cards' words are kept under. Typed while the incoming card
  * is being drawn, words landed on neither card and a new name left the others
- * behind; so for that moment the box refuses, as Card Fields does.
+ * behind; so for that moment the box refuses, as Card Fields does. An undo
+ * step still loading is about to replace the layer itself.
  */
 function refuseMidSwitch(id, held) {
   on(el(id), 'beforeinput', (e) => {
-    if (!isSwitching() || !held(selection()[0])) return;
+    if ((!isSwitching() && !history.locked) || !held(selection()[0])) return;
     e.preventDefault();
-    settled().then(sync);
+    history.settled().then(settled).then(sync);
   });
 }
 

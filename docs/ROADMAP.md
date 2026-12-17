@@ -121,6 +121,9 @@ it.
 - **See-through colours** (0.34.0) — an opacity for each fill, gradient end,
   stroke and shadow colour, apart from the layer's own. See
   [`LAYOUT.md`](LAYOUT.md#see-through-colours).
+- **Pictures matched to cards by name** (0.35.0) — a folder of finished artwork
+  goes on the cards its files are named after, shown before anything is
+  placed. See [`CARDS.md`](CARDS.md#pictures-for-the-cards-you-have).
 
 ## Next
 
