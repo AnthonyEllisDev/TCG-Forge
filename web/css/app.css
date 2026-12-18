@@ -1022,3 +1022,69 @@
 }
 
 .hint.warn { color: var(--warn); }
+
+/* --------------------------------------------------------------------------
+   card table
+   -------------------------------------------------------------------------- */
+.card-table-wrap {
+  max-height: 58vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+.card-table {
+  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+  font-size: var(--fs-sm);
+}
+.card-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--line-strong);
+  text-align: left;
+  padding: 0;
+}
+.card-table .ct-sort {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  cursor: pointer;
+  color: var(--text-dim);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.card-table .ct-sort:hover { color: var(--text); background: var(--bg-hover); }
+.card-table .ct-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.card-table tbody td,
+.card-table tbody th {
+  border-bottom: 1px solid var(--line);
+  padding: 3px 4px;
+  vertical-align: top;
+}
+.card-table .ct-number { width: 1%; text-align: right; color: var(--text-faint); font-weight: 500; }
+.card-table .ct-go { min-width: 32px; }
+.card-table .ct-go.current { border-color: var(--accent); color: var(--text); }
+.card-table td.ct-short textarea { width: 96px; }
+.card-table td.ct-mid textarea { width: 180px; }
+.card-table td.ct-long textarea { width: 300px; }
+.card-table td.ct-notes textarea { width: 200px; }
+.card-table td textarea {
+  field-sizing: content;
+  min-height: 26px;
+  max-height: 140px;
+  resize: vertical;
+  padding: 4px 6px;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+}
+.card-table td.ct-qty input { width: 64px; }
+.card-table td.ct-image { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 8px; }
+.card-table td .changed {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}

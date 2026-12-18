@@ -30,6 +30,10 @@ export const RECOVERY_FORMAT = 'tcgforge.recovery';
 const QUIET_MS = 2000;
 const LONGEST_WAIT_MS = 15000;
 const TICK_MS = 1000;
+/* How often a tab whose copy is up to date looks to see it is still there.
+   Another tab offers every copy but its own, and its Restore or Discard
+   removes this one while this tab still holds the work. */
+const CHECK_MS = 5000;
 
 // A name of its own per tab, so two tabs never write over each other's copy.
 const session = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -43,6 +47,8 @@ let writing = null;        // the write in flight, so two never overlap
 let removing = null;       // the removal in flight, so it cannot take a newer copy
 let trying = false;        // a timed copy is on its way
 let timer = null;
+let checking = false;      // a look for the copy is on its way
+let checkedAt = 0;
 
 /* ----------------------------------------------------------- keep a copy -- */
 
@@ -57,7 +63,11 @@ export function startRecovery() {
 }
 
 function tick() {
-  if (!state.dirty || state.revision === written) return;
+  if (!state.dirty) return;
+  if (state.revision === written) {
+    stillKept();
+    return;
+  }
   const now = Date.now();
   if (state.revision !== seenRevision) {
     seenRevision = state.revision;
@@ -70,6 +80,30 @@ function tick() {
   if (trying) return;
   trying = true;
   keepCopy().catch(() => {}).finally(() => { trying = false; });
+}
+
+/* A copy taken away by another tab is written again, as if the work had just
+   changed: the tooltip must not go on saying it is kept. A read, not a write,
+   so a quiet tab costs the disk nothing. */
+async function stillKept() {
+  const now = Date.now();
+  if (checking || writing || trying || now - checkedAt < CHECK_MS) return;
+  checking = true;
+  checkedAt = now;
+  const revision = written;
+  try {
+    const entries = await api.listFolder(RECOVERY_FOLDER);
+    if (written !== revision || writing || !state.dirty) return;
+    if (entries.some((entry) => entry.path === ownPath)) return;
+    written = null;
+    seenRevision = -1;
+    pendingSince = 0;
+    bus.emit(EVT.RECOVERY, { kept: false });
+  } catch (err) {
+    console.warn('[recovery] could not look for the copy', err);
+  } finally {
+    checking = false;
+  }
 }
 
 /** Whether the canvas is the user's card right now, and nothing is moving it. */

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.36.0 — every card in a table
+
+- **Every card at once.** *Table…* in the card strip shows the whole set as a
+  table — a row per card, a column per field, copies and notes — and every box
+  can be changed in place. Changes are marked until *Apply* writes them, and
+  only the boxes you changed are written. Press a heading to sort by that field
+  (the cards keep their order); a filtered strip shows only its matches. See
+  [`docs/CARDS.md`](docs/CARDS.md#every-card-in-a-table).
+
+### Fixed
+
+- **Discarding another tab's kept copy left that tab without one.** The tab
+  still holding the work went on saying its copy was kept, and wrote none until
+  its next change. It now notices within a few seconds and writes it again.
+- **The offer of kept work went stale.** A copy another tab had since saved was
+  still offered, and Restore failed with "not found". The list is read again
+  when the dialog opens, and a copy that went meanwhile says so.
+
 ## 0.35.0 — pictures matched to cards by name
 
 - **Artwork finds its card.** *Pictures…* in the card strip can now put each

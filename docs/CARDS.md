@@ -39,6 +39,7 @@ it sits in its window is each card's own — see
 | **Duplicate** | a copy of this card after it — the quickest way to start a card that shares most of its words (a footer, a type line) |
 | **Pictures…** | a card for each of a set of pictures, or pictures for the cards already here — see [Cards from a folder of pictures](#cards-from-a-folder-of-pictures) and [Pictures for the cards you have](#pictures-for-the-cards-you-have) |
 | **⇠ / ⇢** | move this card earlier or later in the list |
+| **Table…** | every card's fields side by side, to change them in one place — see [Every card in a table](#every-card-in-a-table) |
 | **Delete** | remove this card, after asking. The last card cannot be deleted |
 | **Copies** | how many of this card the deck wants — see below |
 | **Filter** box | show only the cards that match — see [Finding a card](#finding-a-card) |
@@ -303,6 +304,29 @@ picture on the card it is named after*.
 
 Like relinking, this is not a step **Ctrl+Z** takes back, and the undo history
 starts afresh if the card on screen got a picture.
+
+## Every card in a table
+
+**Table…** in the strip shows the whole set as a table: a row per card, a
+column for each field, then **Copies** and **Notes**. Every box can be changed
+in place — fix a typo in ten rules boxes, raise a cost, add a note — and the
+boxes you have changed are marked. Nothing reaches the cards until **Apply**
+(or **Ctrl+Enter**); **Close** with changes waiting asks once, and a second
+**Close** throws them away. Only the boxes you changed are written, so a field
+you did not touch keeps exactly what the card holds.
+
+Icons are written as `{name}`, as in a spreadsheet, and come back as the icon;
+`<b>` and `<i>` work as they do on the card. Pictures are listed by file name
+but not changed here: use Card Fields or **Pictures…** for those.
+
+Pressing a column's heading sorts the rows by it — once up, again down, a
+third time back to the set's order. Sorting changes the table only, never the
+order of the cards. While the strip is [filtered](#finding-a-card), the table
+shows just the cards that match. The number at the start of each row shows
+that card in the editor (when nothing is waiting to be applied).
+
+Like an update from a spreadsheet, applying the table is not a step **Ctrl+Z**
+takes back; if the card on screen changed, its undo history starts afresh.
 
 ## Filling a project from a spreadsheet
 

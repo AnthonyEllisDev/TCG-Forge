@@ -150,7 +150,8 @@ to the cards it is named after, give each card a number of copies, nudge or
 recolour a layer on one card without touching the rest, move and zoom each
 card's picture in its art window, see at a glance which cards have their own
 changes (and reset them), point every card at a picture that was moved or
-renamed in one go, and export or print every card at once. **Save as CSV** writes the whole set out as a spreadsheet;
+renamed in one go, and export or print every card at once. **Table…** shows every card's fields side by side, to change
+them in one place; **Save as CSV** writes the whole set out as a spreadsheet;
 edit it there and load it back, and the same cards are updated in place. In a
 big set, the strip's **filter** finds cards by any field — `type:sorcery`,
 `"draw a card"`, `#12`, `has:changes` — and Page Down steps through the

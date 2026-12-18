@@ -42,6 +42,7 @@ import {
 } from '../core/cards.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { openPicturesDialog } from './picturesPanel.js';
+import { openCardTable } from './cardTable.js';
 
 const thumbs = new Map();   // card id -> data URL, this session only
 let busy = false;
@@ -209,6 +210,8 @@ async function runAction(action) {
       moveCard(index, action === 'left' ? -1 : 1);
     } else if (action === 'pictures') {
       await openPicturesDialog({ onAdded: goTo });
+    } else if (action === 'table') {
+      await openCardTable({ onGo: goTo });
     } else if (action === 'sheet') {
       await saveSheet();
     } else if (action === 'delete') {

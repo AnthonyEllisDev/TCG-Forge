@@ -1020,6 +1020,51 @@ export async function addRows(rows, mapping, resolve, { qtyColumn = '' } = {}) {
 }
 
 /**
+ * Change cards' words, copies and notes where they are — the card table's
+ * way back. `changes` is `[{id, values: {slot: text}, qty, notes}]`, each key
+ * only when it changed, so a field left alone keeps exactly what the card
+ * holds. Icons are written as `{name}` and come back as the icon, as from a
+ * spreadsheet. A card deleted meanwhile is counted, never made again.
+ */
+export async function editCards(changes) {
+  if (isRendering()) throw new Error('a render is using the card — try again when it has finished');
+  await history.settled();
+  while (!isSettled()) await settled();
+  const cards = syncActive();
+  const byId = new Map(cards.map((card) => [card.id, card]));
+  const kinds = slotKinds();
+  let updated = 0;
+  let gone = 0;
+  let onScreen = false;
+  for (const change of changes) {
+    const card = byId.get(change.id);
+    if (!card) {
+      gone += 1;
+      continue;
+    }
+    if (change.values) {
+      const values = { ...card.values };
+      for (const [slot, text] of Object.entries(change.values)) {
+        if (kinds.get(slot) === 'text') values[slot] = expandIcons(String(text ?? ''));
+      }
+      card.values = values;
+    }
+    if ('qty' in change) card.qty = readQuantity(change.qty);
+    if ('notes' in change) {
+      const notes = readNotes(change.notes);
+      if (notes) card.notes = notes;
+      else delete card.notes;
+    }
+    updated += 1;
+    if (card === cards[state.project.activeCard]) onScreen = true;
+  }
+  if (onScreen) await redrawActive(cards);
+  if (updated) state.setDirty(true);
+  bus.emit(EVT.CARDS, cards);
+  return { updated, gone };
+}
+
+/**
  * Append a card for each picture (`[{picture, file}]` — its workspace path or
  * data URL, and its file name), with the picture in `artSlot` and a name made
  * from the file's in `nameSlot`, if one is given. Returns how many were added.
@@ -1136,7 +1181,7 @@ export async function cardsTable() {
     }
     return row;
   });
-  return { columns, rows, inline, csv: toCSV(columns, rows) };
+  return { columns, rows, inline, kinds, qtyColumn, csv: toCSV(columns, rows) };
 }
 
 /* ---------------------------------------------------------------- render -- */

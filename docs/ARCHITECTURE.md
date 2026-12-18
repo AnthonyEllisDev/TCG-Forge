@@ -122,6 +122,7 @@ web/
         ├── missingPanel.js  missing card pictures, and relinking them
         ├── cardStrip.js   the card list under the canvas
         ├── picturesPanel.js cards from pictures, and pictures for cards
+        ├── cardTable.js   Table…, every card's fields side by side
         ├── shortcuts.js   keyboard map
         ├── rulers.js      rulers, guide marks, Card Setup → Guides
         ├── recoveryPanel.js the status bar's offer of work kept by a closed session
@@ -610,6 +611,17 @@ go on, those already showing it and those that keep what they have — so the
 dialog shows exactly what `cards.placePictures()` then does. Records are
 written as a relink writes them, and `redrawActive()` draws the card on screen
 from its record again.
+
+**The card table writes only what changed** (0.36.0). `ui/cardTable.js` draws
+from `cards.cardsTable()` — the same rows Save as CSV writes, now with the
+slot `kinds` and the copies column's name — and keeps the user's edits apart,
+by card id and column. *Apply* hands `cards.editCards([{id, values, qty,
+notes}])` only the cells that differ, so a field nobody touched keeps exactly
+what the record holds (a picture kept inside the file, the original spacing of
+icons). `editCards()` waits like `addRows()`, writes the records, redraws the
+card on screen through `redrawActive()` if it was one of them, and counts a card
+deleted meanwhile rather than making it again. Sorting reorders the table's
+rows only.
 
 **One dialog, and only its own close** (0.35.0). The `close` a dialog hands out
 does nothing once another dialog is up, and `confirmDialog()`/`promptDialog()`

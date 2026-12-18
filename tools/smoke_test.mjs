@@ -11542,6 +11542,257 @@ try {
   await keptTemplate();
   await trashAll([fillDir]);
 
+  /* ---- recovery between two tabs (0.36.0) ------------------------------ */
+  // A copy taken away by another tab's Discard is written again by the tab
+  // that still holds the work, and its tooltip stops saying it is kept.
+  const twinTab = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await twinTab.goto(BASE, { waitUntil: 'networkidle' });
+  await twinTab.waitForFunction(() => !!window.TCGForge?.state?.project?.templateId, null, { timeout: 15000 });
+  await twinTab.waitForTimeout(800);
+  const twinKept = await twinTab.evaluate(async () => {
+    try {
+      const r = await import('/js/core/recovery.js');
+      window.TCGForge.state.project.name = 'Smoke twin tab';
+      window.TCGForge.state.setDirty(true);
+      return { path: await r.keepCopy() };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  const twinForgot = await page.evaluate(async (path) => {
+    const r = await import('/js/core/recovery.js');
+    return r.forget(path).then(() => true, (e) => e.message);
+  }, twinKept.path || '-');
+  let twinBack = null;
+  for (let i = 0; i < 24 && twinKept.path; i += 1) {
+    await page.waitForTimeout(500);
+    twinBack = await twinTab.evaluate(async (path) => {
+      const { api } = await import('/js/core/api.js');
+      const names = (await api.listFolder('.recovery').catch(() => [])).map((e) => e.path);
+      return { there: names.includes(path), title: document.querySelector('#dirtyDot')?.title || '' };
+    }, twinKept.path);
+    if (twinBack.there) break;
+  }
+  check('a copy another tab discarded is kept again by the tab that holds the work',
+    !!twinKept.path && twinForgot === true && twinBack?.there === true && /copy is kept/.test(twinBack.title),
+    JSON.stringify({ twinKept, twinForgot, twinBack }));
+  await twinTab.close();
+  if (twinKept.path) {
+    await page.evaluate(async (path) => (await import('/js/core/recovery.js')).forget(path).catch(() => {}), twinKept.path);
+  }
+
+  // The offer is read when a page starts; by the time it is pressed another
+  // tab may have saved. The dialog looks again, and a copy that has gone says
+  // so instead of failing with "not found".
+  const staleCopies = await page.evaluate(async () => {
+    const { api } = await import('/js/core/api.js');
+    const p = await import('/js/core/project.js');
+    const project = await p.serializeProject();
+    const paths = ['.recovery/smoke-stale-a.json', '.recovery/smoke-stale-b.json'];
+    for (const [i, path] of paths.entries()) {
+      await api.writeJSON(path, {
+        format: 'tcgforge.recovery', version: 1, savedAt: new Date(Date.now() - i * 1000).toISOString(),
+        path: null, project: { ...project, name: `Smoke stale ${i ? 'B' : 'A'}` },
+      });
+    }
+    return paths;
+  });
+  const staleTab = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await staleTab.goto(BASE, { waitUntil: 'networkidle' });
+  await staleTab.waitForFunction(() => !!window.TCGForge?.state?.project?.templateId, null, { timeout: 15000 });
+  await staleTab.waitForTimeout(800);
+  const staleNoticeBefore = await staleTab.evaluate(() => !document.querySelector('#recoveryNotice')?.hidden);
+  await page.evaluate(async (path) => (await import('/js/core/recovery.js')).forget(path).catch(() => {}), staleCopies[0]);
+  await staleTab.click('#recoveryNotice');
+  await staleTab.waitForSelector('#recoveryList', { timeout: 5000 }).catch(() => {});
+  await staleTab.waitForTimeout(300);
+  const staleListed = await staleTab.evaluate(() => [...document.querySelectorAll('#recoveryList strong')].map((n) => n.textContent));
+  // B goes while the dialog is up: Restore then finds nothing.
+  await page.evaluate(async (path) => (await import('/js/core/recovery.js')).forget(path).catch(() => {}), staleCopies[1]);
+  await staleTab.click('#recoveryRestore_0', { timeout: 3000 }).catch(() => {});
+  await staleTab.waitForTimeout(800);
+  const staleOffer = await staleTab.evaluate(() => ({
+    status: document.querySelector('#recoveryStatus')?.textContent || '',
+    rows: document.querySelectorAll('.recovery-row').length,
+    notice: !document.querySelector('#recoveryNotice')?.hidden,
+    name: window.TCGForge.state.project.name,
+  }));
+  check('the restore offer is read again when opened, and a copy gone meanwhile says so',
+    staleNoticeBefore && staleListed.join() === 'Smoke stale B'
+      && /no longer there/.test(staleOffer.status) && staleOffer.rows === 0 && !staleOffer.notice
+      && staleOffer.name !== 'Smoke stale B',
+    JSON.stringify({ staleNoticeBefore, staleListed, staleOffer }));
+  await staleTab.close();
+  await page.evaluate(async (paths) => {
+    const r = await import('/js/core/recovery.js');
+    for (const path of paths) await r.forget(path).catch(() => {});
+  }, staleCopies);
+
+  /* ---- every card in one table (0.36.0) -------------------------------- */
+  const tableSetup = async () => {
+    await page.evaluate(async () => {
+      const t = await import('/js/core/templates.js');
+      const c = await import('/js/core/cards.js');
+      const { closeModal } = await import('/js/ui/dialogs.js');
+      closeModal();
+      const list = await t.listTemplates();
+      await t.applyTemplate(await t.loadTemplateFile(list.find((x) => /classic-spell/.test(x.path)).path));
+      c.resetCards();
+      await c.addRows(
+        [['Ember Wyrm', 'Breathes fire.'], ['ash hound', 'Fetches ash.'], ['Coal Imp', 'Small and hot.']]
+          .map(([title, rules]) => ({ title, rules })),
+        { title: 'title', rules: 'rules' }, () => null);
+      await c.removeCard(0);
+      await c.switchCard(1);
+      window.TCGForge.state.setDirty(false);
+      document.querySelector('#cardFilter').value = '';
+      document.querySelector('#cardFilter').dispatchEvent(new Event('input'));
+    });
+    await page.waitForTimeout(300);
+  };
+  const tableFoot = (words) => page.evaluate((text) => {
+    const button = [...document.querySelectorAll('#modalFoot .btn')].find((b) => b.textContent === text);
+    button?.click();
+    return !!button;
+  }, words);
+  const tableOpen = async () => {
+    await page.click('[data-card-action="table"]');
+    await page.waitForSelector('#cardTable', { timeout: 5000 }).catch(() => {});
+  };
+  const tableRead = () => page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    const { collapseIcons } = await import('/js/core/icons.js');
+    c.syncActive();
+    return {
+      cards: c.cardList().map((card) => ({
+        title: card.values.title, rules: collapseIcons(card.values.rules || ''),
+        literal: card.values.rules, qty: c.qtyOf(card), notes: card.notes || '',
+      })),
+      active: c.activeIndex(),
+      dirty: window.TCGForge.state.dirty,
+      onCanvas: window.TCGForge.editor.objects().find((o) => o.tcgSlot === 'rules')?.text,
+      modal: !document.querySelector('#modalRoot').hidden,
+    };
+  });
+
+  await tableSetup();
+  await tableOpen();
+  const tableShape = await page.evaluate(() => ({
+    rows: document.querySelectorAll('#cardTable tbody tr').length,
+    heads: [...document.querySelectorAll('#cardTable thead .ct-sort')].map((b) => b.textContent),
+    artBoxes: document.querySelectorAll('#cardTable td.ct-image input, #cardTable td.ct-image textarea').length,
+    artCells: document.querySelectorAll('#cardTable td.ct-image').length,
+    titles: [...document.querySelectorAll('#cardTable [data-cell="title"]')].map((n) => n.value),
+    current: document.querySelector('#cardTable .ct-go.current')?.textContent,
+  }));
+  check('the card table shows a row per card, a column per field, and pictures read-only',
+    tableShape.rows === 3 && tableShape.heads[0] === '# ▲' && tableShape.artCells === 3 && tableShape.heads.includes('Copies') && tableShape.heads.includes('Card name')
+      && tableShape.heads.includes('Notes') && tableShape.artBoxes === 0
+      && tableShape.titles.join('|') === 'Ember Wyrm|ash hound|Coal Imp' && tableShape.current === '2',
+    JSON.stringify(tableShape));
+
+  // Cells on the card on screen and on cards off it; an icon by name.
+  await page.fill('#cardTable [data-card="2"][data-cell="title"]', 'Coal Imp Prime');
+  await page.fill('#cardTable [data-card="1"][data-cell="rules"]', 'Pay {gem}: fetch.');
+  await page.fill('#cardTable [data-card="0"][data-cell="qty"]', '4');
+  await page.fill('#cardTable [data-card="0"][data-cell="_notes"]', 'Too strong?');
+  const tableWaiting = await page.evaluate(() => ({
+    changed: document.querySelectorAll('#cardTable .changed').length,
+    status: document.querySelector('#cardTableStatus')?.textContent || '',
+  }));
+  const tableUntouched = await tableRead();
+  await tableFoot('Apply');
+  await page.waitForTimeout(500);
+  const tableApplied = await tableRead();
+  const imp = tableApplied.cards[2];
+  const hound = tableApplied.cards[1];
+  const wyrm = tableApplied.cards[0];
+  check('table edits wait for Apply, then reach every card, the one on screen included',
+    tableWaiting.changed === 4 && /4 changes waiting/.test(tableWaiting.status)
+      && tableUntouched.cards[2].title === 'Coal Imp' && !tableUntouched.dirty
+      && !tableApplied.modal && tableApplied.dirty
+      && imp.title === 'Coal Imp Prime' && imp.rules === 'Small and hot.'
+      && hound.rules === 'Pay {gem}: fetch.' && hound.literal !== 'Pay {gem}: fetch.'
+      && tableApplied.onCanvas === hound.literal && hound.title === 'ash hound'
+      && wyrm.qty === 4 && wyrm.notes === 'Too strong?' && wyrm.rules === 'Breathes fire.',
+    JSON.stringify({ tableWaiting, before: tableUntouched.cards[2], tableApplied }));
+
+  // Sorting orders the rows, never the cards; a third press goes back.
+  await tableOpen();
+  const tableOrder = () => page.evaluate(() => [...document.querySelectorAll('#cardTable tbody tr')]
+    .map((row) => Number(row.dataset.row) + 1).join(''));
+  const tableSorts = [];
+  for (let i = 0; i < 3; i += 1) {
+    await page.click('#cardTable [data-sort="title"]');
+    tableSorts.push(await tableOrder());
+  }
+  await page.click('#cardTable [data-sort="qty"]');
+  tableSorts.push(await tableOrder());
+  const tableSortFocus = await page.evaluate(() => document.activeElement?.dataset?.sort || '');
+  const tableAfterSort = await tableRead();
+  check('sorting the table orders its rows by a field and leaves the cards in place',
+    tableSorts.join(' ') === '231 132 123 231'
+      && tableSortFocus === 'qty'
+      && tableAfterSort.cards.map((c) => c.title).join('|') === 'Ember Wyrm|ash hound|Coal Imp Prime',
+    JSON.stringify({ tableSorts, tableSortFocus }));
+
+  // A change not applied is dropped only on a second Close.
+  await page.fill('#cardTable [data-card="0"][data-cell="title"]', 'Ember Wyrm Typo');
+  await tableFoot('Close');
+  await page.waitForTimeout(200);
+  const tableStillOpen = await page.evaluate(() => !document.querySelector('#modalRoot').hidden);
+  await tableFoot('Close');
+  await page.waitForTimeout(300);
+  const tableDropped = await tableRead();
+  check('closing the table with changes not applied asks once, then drops them',
+    tableStillOpen && !tableDropped.modal && tableDropped.cards[0].title === 'Ember Wyrm',
+    JSON.stringify({ tableStillOpen, title: tableDropped.cards[0].title }));
+
+  // The strip filter narrows the table; a number goes to that card.
+  await page.fill('#cardFilter', 'imp');
+  await page.waitForTimeout(200);
+  await page.$eval('#cardFilter', (n) => n.blur());
+  await tableOpen();
+  const tableFiltered = await page.evaluate(() => ({
+    rows: [...document.querySelectorAll('#cardTable tbody tr')].map((row) => row.dataset.row).join(),
+    status: document.querySelector('#cardTableStatus')?.textContent || '',
+  }));
+  await page.click('#cardTable .ct-go[data-card="2"]');
+  await page.waitForTimeout(600);
+  const tableWent = await tableRead();
+  await page.fill('#cardFilter', '');
+  await page.$eval('#cardFilter', (n) => n.blur());
+  check('the table shows only the cards the strip filter matches, and a number goes to its card',
+    tableFiltered.rows === '2' && /1 of 3 cards/.test(tableFiltered.status)
+      && !tableWent.modal && tableWent.active === 2,
+    JSON.stringify({ tableFiltered, active: tableWent.active }));
+
+  // A project saved and opened again keeps what the table wrote.
+  const tableSaved = await page.evaluate(async () => {
+    try {
+      const p = await import('/js/core/project.js');
+      const c = await import('/js/core/cards.js');
+      const { collapseIcons } = await import('/js/core/icons.js');
+      await p.saveProject({ name: 'Smoke table', path: 'projects/smoke-table.json' });
+      await p.openProjectPath('projects/smoke-table.json');
+      c.syncActive();
+      return c.cardList().map((card) => [card.values.title, collapseIcons(card.values.rules || ''), c.qtyOf(card), card.notes || '']);
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('what the table wrote survives a save and reopen',
+    JSON.stringify(tableSaved) === JSON.stringify([
+      ['Ember Wyrm', 'Breathes fire.', 4, 'Too strong?'],
+      ['ash hound', 'Pay {gem}: fetch.', 1, ''],
+      ['Coal Imp Prime', 'Small and hot.', 1, ''],
+    ]), JSON.stringify(tableSaved));
+  await page.evaluate(async () => {
+    const { api } = await import('/js/core/api.js');
+    for (const path of ['projects/smoke-table.json', 'projects/smoke-table.json.bak']) await api.trash(path).catch(() => {});
+  });
+  await tableSetup();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

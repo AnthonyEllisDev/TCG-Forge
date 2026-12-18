@@ -67,7 +67,20 @@ function describe(copy) {
   return `${cards} · ${from} · kept ${when(copy.savedAt)}`;
 }
 
-export function openRecoveryDialog() {
+/* The list was read when this page started; another tab may have saved,
+   restored or discarded since. A copy that has gone is taken off the list and
+   said so, rather than offered or reported as an error. */
+async function lookAgain() {
+  copies = await leftBehind();
+  showNotice();
+}
+
+function goneElsewhere(copy) {
+  return !copies.some((c) => c.path === copy.path);
+}
+
+export async function openRecoveryDialog() {
+  await lookAgain();
   const list = el('div', { class: 'list recovery-list', id: 'recoveryList' });
   const status = el('p', { class: 'hint', id: 'recoveryStatus', role: 'status' });
   const body = el('div', { class: 'stack' }, [
@@ -109,8 +122,11 @@ export function openRecoveryDialog() {
           try {
             await forget(copy.path);
           } catch (err) {
-            status.textContent = `Could not discard it: ${err.message}`;
-            return;
+            await lookAgain();
+            if (!goneElsewhere(copy)) {
+              status.textContent = `Could not discard it: ${err.message}`;
+              return;
+            }
           }
           copies = copies.filter((c) => c !== copy);
           status.textContent = `Discarded “${copy.name}”.`;
@@ -138,7 +154,10 @@ export function openRecoveryDialog() {
             const missing = missingArt?.length ? ` · ${missingArt.length} picture(s) could not be found` : '';
             toast(`Restored “${copy.name}” — not saved yet${missing}.`, missingArt?.length ? 'warn' : 'ok', 6000);
           } catch (err) {
-            status.textContent = `Could not restore it: ${err.message}`;
+            await lookAgain();
+            status.textContent = goneElsewhere(copy)
+              ? `“${copy.name}” is no longer there — it was saved or discarded in another tab.`
+              : `Could not restore it: ${err.message}`;
             render();
           } finally {
             restoring = false;

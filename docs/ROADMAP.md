@@ -124,6 +124,9 @@ it.
 - **Pictures matched to cards by name** (0.35.0) — a folder of finished artwork
   goes on the cards its files are named after, shown before anything is
   placed. See [`CARDS.md`](CARDS.md#pictures-for-the-cards-you-have).
+- **Every card in a table** (0.36.0) — each card's fields side by side, changed
+  in place and applied in one go, sortable by any field. See
+  [`CARDS.md`](CARDS.md#every-card-in-a-table).
 
 ## Next
 

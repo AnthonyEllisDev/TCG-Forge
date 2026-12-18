@@ -53,8 +53,11 @@ is listed under *Missing pictures*.
 
 A tab opened beside one that is still working sees that tab's copy as well,
 which is why the offer is a button rather than a dialog in the way. Restoring
-it is harmless — it opens a copy of the other tab's work — but discarding it
-deletes the other tab's copy, which is written again at its next change.
+it is harmless — it opens a copy of the other tab's work — and so is
+discarding it: the tab still holding that work looks every few seconds, finds
+its copy gone and writes it again. The list is read afresh each time the
+dialog opens, so a copy another tab has since saved or restored is no longer
+offered, and one that goes while the dialog is up says so when pressed.
 
 ## On disk
 
