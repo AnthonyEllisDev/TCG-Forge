@@ -666,6 +666,7 @@ export function openShortcuts() {
     ['Ctrl/⌘ + O', 'Open project'],
     ['Ctrl/⌘ + D', 'Duplicate selection'],
     ['Ctrl/⌘ + C / V', 'Copy / paste'],
+    ['Ctrl/⌘ + Alt + C / V', 'Copy a layer\'s style / paste it onto the selection'],
     ['Ctrl/⌘ + A', 'Select all layers'],
     ['Ctrl/⌘ + G', 'Group / ungroup'],
     ['Delete / Backspace', 'Delete selection'],

@@ -4,7 +4,7 @@
  * crop and adjustments, plus layer metadata and template slot binding.
  */
 
-import { $, $$, clamp, isHex, on, toHex } from '../util/dom.js';
+import { $, $$, clamp, isHex, on, setDisabled, toHex } from '../util/dom.js';
 import { bus, EVT } from '../util/bus.js';
 import { editor, formatShowIf, parseShowIf } from '../core/editor.js';
 import { state } from '../core/state.js';
@@ -28,6 +28,7 @@ import {
 import { toast } from './dialogs.js';
 import { openFinishPreview } from './finishPreview.js';
 import { FINISHES, cleanFinish, finishLabel } from '../core/finish.js';
+import { copiedStyle, copyStyle, pasteStyle } from '../core/layerStyle.js';
 import { expandTyped } from './iconPalette.js';
 import {
   alphaOf,
@@ -67,8 +68,10 @@ export function initProperties() {
   bindText();
   bindImage();
   bindMeta();
+  bindStyle();
 
   bus.on(EVT.SELECTION, sync);
+  bus.on(EVT.STYLE, syncStyle);
   bus.on(EVT.OBJECTS, syncTextValues);
   bus.on(EVT.OBJECTS, syncLayerValues);
   bus.on(EVT.FONTS, populateFonts);
@@ -836,6 +839,45 @@ function bindMeta() {
   );
 }
 
+/* ---------------------------------------------------------------- style -- */
+
+function bindStyle() {
+  on(el('pCopyStyle'), 'click', copyLayerStyle);
+  on(el('pPasteStyle'), 'click', pasteLayerStyle);
+}
+
+/** Copy the selected layer's style, saying what was kept. Also Ctrl+Alt+C. */
+export function copyLayerStyle() {
+  const style = copyStyle();
+  if (!style) {
+    toast('Pick one layer to copy its style.', 'warn');
+    return;
+  }
+  toast(`Copied the style of ${style.from} — select layers and paste it.`, 'ok');
+}
+
+/** Paste the copied style onto the selection, saying how it went. Also Ctrl+Alt+V. */
+export function pasteLayerStyle() {
+  if (!copiedStyle()) {
+    toast('Copy a layer\'s style first.', 'warn');
+    return;
+  }
+  const count = pasteStyle();
+  if (count === null) toast('The card is still changing — paste again in a moment.', 'warn');
+  else if (!count) toast('Select the layers to give the style to.', 'warn');
+  else toast(`Pasted the style of ${copiedStyle().from} onto ${count === 1 ? 'one layer' : `${count} layers`}.`, 'ok');
+}
+
+function syncStyle() {
+  const objs = selection();
+  const held = copiedStyle();
+  setDisabled(el('pCopyStyle'), objs.length !== 1);
+  setDisabled(el('pPasteStyle'), !held || !objs.length);
+  setText('pStyleHint', held
+    ? `Holding the style of ${held.from}. Paste gives the selected layers its fill, outline, shadow and typeface — position, size and words stay.`
+    : 'Copy one layer\'s fill, outline, shadow and typeface, then paste them onto others. Position, size and words stay as they are.');
+}
+
 /* ----------------------------------------------------------------- sync -- */
 
 function populateFonts() {
@@ -875,6 +917,7 @@ export function sync() {
   const obj = objs[0];
   const multi = objs.length > 1;
   syncSeveral(objs);
+  syncStyle();
   if (label) {
     label.textContent = multi ? `${objs.length} layers selected` : labelOf(obj);
     label.classList.remove('muted');

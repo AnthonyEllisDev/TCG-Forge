@@ -127,6 +127,9 @@ it.
 - **Every card in a table** (0.36.0) — each card's fields side by side, changed
   in place and applied in one go, sortable by any field. See
   [`CARDS.md`](CARDS.md#every-card-in-a-table).
+- **Copy style, paste style** (0.37.0) — one layer's fill, outline, shadow and
+  font given to others in one step, each taking what its kind has. See
+  [`LAYOUT.md`](LAYOUT.md#copy-style-paste-style).
 
 ## Next
 

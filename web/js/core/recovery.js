@@ -92,7 +92,11 @@ async function stillKept() {
   checkedAt = now;
   const revision = written;
   try {
-    const entries = await api.listFolder(RECOVERY_FOLDER);
+    // The whole folder gone (deleted by hand, or binned) took the copy too.
+    const entries = await api.listFolder(RECOVERY_FOLDER).catch((err) => {
+      if (err.status === 404) return [];
+      throw err;
+    });
     if (written !== revision || writing || !state.dirty) return;
     if (entries.some((entry) => entry.path === ownPath)) return;
     written = null;

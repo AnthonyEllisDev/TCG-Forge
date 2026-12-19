@@ -11,6 +11,7 @@ import { openPrintDialog } from './printPanel.js';
 import { focusFilter, stepCard } from './cardStrip.js';
 import { isModalOpen } from './dialogs.js';
 import { showRulers } from './rulers.js';
+import { copyLayerStyle, pasteLayerStyle } from './properties.js';
 
 /* Keys whose browser default opens something of the browser's own — a save,
    print or open dialog — on top of ours. */
@@ -44,6 +45,16 @@ export function initShortcuts() {
     if (e.key === '?' && !typing) {
       e.preventDefault();
       openShortcuts();
+      return;
+    }
+
+    // e.code: Alt turns C and V into other characters on a Mac. A text box
+    // keeps them — Ctrl+Alt is AltGr on many keyboards, and types letters.
+    if (mod && e.altKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
+      if (typing) return;
+      e.preventDefault();
+      if (e.code === 'KeyC') copyLayerStyle();
+      else pasteLayerStyle();
       return;
     }
 

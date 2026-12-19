@@ -102,6 +102,32 @@ there would be nothing to see.
 In the file a see-through colour is written `rgba(255,255,255,0.45)`, a solid
 one as hex.
 
+## Copy style, paste style
+
+Select one layer and press *Properties → Layer → Copy style* (**Ctrl/⌘ + Alt +
+C**); then select one or more layers and press *Paste style* (**Ctrl/⌘ + Alt +
+V**). Each layer takes as much of the style as it has room for:
+
+| Copied | Text | Shape | Picture | Group |
+| --- | --- | --- | --- | --- |
+| Opacity, blend, shadow | yes | yes | yes | yes |
+| Outline (colour, width, dashes) | yes | yes | yes | — |
+| Fill, plain or gradient | yes | yes | — | — |
+| Typeface, weight, italic, underline, alignment, line height, spacing, icon colours | yes | — | — | — |
+| Adjustments (brightness, contrast…) | — | — | from a picture | — |
+
+What makes a layer *that* layer never travels: where it sits, its size and
+turn, its words, its slot, condition, numbering, print finish, auto-fit box and
+arc — and a text's size, because each text box on a card is sized for its own
+words (set it in *Typography*). A gradient is laid across the box it lands on,
+so a fade that ran edge to edge on a wide title still does on a narrow badge.
+
+The copied style is kept until another is copied — the layer it came from can
+change or be deleted. One paste is one undo step. Pasted onto a picture in an
+art slot, the style stays with the slot on every card, as any change made in
+Properties does. In a text box **Ctrl + Alt** is left alone, because on many
+keyboards it types letters.
+
 ## Rulers and guides
 
 Rulers run along the top and left of the work area, measuring the card in

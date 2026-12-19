@@ -40,7 +40,7 @@ from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
 APP_NAME = "TCG Forge"
-APP_VERSION = "0.36.0"
+APP_VERSION = "0.37.0"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(ROOT, "web")
@@ -98,6 +98,9 @@ def safe_join(rel: str) -> str:
     could not be read or trashed, and a write landed on a different file.
     Only the `/files/` route holds a URL path, and it decodes before calling.
     """
+    if rel is not None and not isinstance(rel, str):
+        # A list or a number from a hand-made request answered 500.
+        raise ValueError("path must be text")
     rel = (rel or "").replace("\\", "/").lstrip("/")
     if not rel:
         raise ValueError("empty path")
@@ -113,6 +116,13 @@ def safe_join(rel: str) -> str:
     return full
 
 
+def is_workspace_frame(full: str) -> bool:
+    """Whether `full` is one of the folders every workspace has, or the bin."""
+    rel = rel_path(full)
+    frame = {d.replace(os.sep, "/") for d in WORKSPACE_DIRS} | {"assets", ".trash"}
+    return rel in frame or rel.startswith(".trash/")
+
+
 def rel_path(full: str) -> str:
     return os.path.relpath(full, WORKSPACE).replace(os.sep, "/")
 
@@ -124,6 +134,8 @@ def slugify(value: str, fallback: str = "untitled") -> str:
 
 
 def safe_filename(name: str, folder: bool = False) -> str:
+    if not isinstance(name, str):
+        raise ValueError("file name must be text")
     name = unicodedata.normalize("NFC", os.path.basename(name or "").strip())
     # Letters, marks and digits of any script: a picture's file name becomes
     # its card's name, and "Éowyn" came back as "_owyn".
@@ -467,6 +479,10 @@ class ForgeHandler(SimpleHTTPRequestHandler):
             if not isinstance(content, str):
                 raise ValueError("content must be a string")
             full = safe_join(rel)
+            # "notes.txt/" names a folder; joining dropped the slash and the
+            # text landed in a file of that name instead.
+            if rel.replace("\\", "/").endswith("/"):
+                raise ValueError("path is a folder, not a file")
             if os.path.isdir(full):
                 raise ValueError("path is a folder, not a file")
             make_folder(os.path.dirname(full))
@@ -541,6 +557,11 @@ class ForgeHandler(SimpleHTTPRequestHandler):
         if route == "trash":
             # Nothing is ever hard-deleted; files move to workspace/.trash.
             full = safe_join(body.get("path") or "")
+            # The folders a workspace is made of are not the user's to bin:
+            # "exports" went to the trash whole, every export with it, and the
+            # app expects them at start-up. The bin cannot go into itself.
+            if is_workspace_frame(full):
+                raise ValueError("a workspace folder itself cannot be trashed")
             if not os.path.exists(full):
                 raise FileNotFoundError(body.get("path"))
             trash = os.path.join(WORKSPACE, ".trash", time.strftime("%Y%m%d"))
@@ -591,6 +612,8 @@ class ForgeHandler(SimpleHTTPRequestHandler):
 
 
 def decode_data_url(value: str) -> bytes:
+    if not isinstance(value, str):
+        raise ValueError("data must be text")
     if not value:
         raise ValueError("no data provided")
     if value.startswith("data:"):

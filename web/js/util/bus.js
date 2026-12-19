@@ -44,5 +44,6 @@ export const EVT = {
   PROJECT: 'project:changed',
   CARDS: 'project:cards',             // card list, or which card is showing
   RECOVERY: 'project:recovery',       // a copy of unsaved work kept or removed
+  STYLE: 'editor:style',              // a layer's style copied for pasting
   STATUS: 'ui:status',
 };

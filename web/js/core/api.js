@@ -29,7 +29,8 @@ class ForgeAPI {
       throw new Error(`Bad response from ${path} (${res.status})`);
     }
     if (!res.ok || data.ok === false) {
-      throw new Error(data?.error || `Request failed: ${path} (${res.status})`);
+      // The status goes with it: "not found" is an answer, not a failure.
+      throw Object.assign(new Error(data?.error || `Request failed: ${path} (${res.status})`), { status: res.status });
     }
     return data;
   }

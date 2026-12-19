@@ -144,6 +144,26 @@ export function refitGradient(obj) {
   if (isGradient(obj?.fill) && obj.fill.gradientUnits !== 'percentage') editGradient(obj);
 }
 
+/**
+ * A layer's fill as plain JSON, to give another layer: a colour, '' for none,
+ * or a gradient's kind, angle and stops. A gradient laid in pixels across one
+ * layer is laid again across the next (paintFill), so it runs edge to edge on
+ * a box of any size.
+ */
+export function fillOf(obj) {
+  const fill = obj?.fill;
+  if (!isGradient(fill)) return typeof fill === 'string' ? fill : '';
+  if (fill.gradientUnits === 'percentage') return { gradient: JSON.parse(JSON.stringify(fill.toObject())) };
+  return { type: fill.type, angle: gradientAngle(fill), colorStops: (fill.colorStops || []).map((stop) => ({ ...stop })) };
+}
+
+/** Fill a layer with what fillOf() read off another. */
+export function paintFill(obj, fill) {
+  if (fill?.gradient) obj.set('fill', new fabric.Gradient(fill.gradient));
+  else if (fill?.colorStops?.length) paintGradient(obj, fill.type, fill.angle, fill.colorStops.map((stop) => ({ ...stop })));
+  else setSolidFill(obj, typeof fill === 'string' ? fill : '');
+}
+
 /* ------------------------------------------------------------- stroke ---- */
 
 export function strokeStyleOf(obj) {

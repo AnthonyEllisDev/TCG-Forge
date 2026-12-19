@@ -1161,9 +1161,13 @@ export async function placePictures(pictures, options = {}) {
 export async function cardsTable() {
   while (!isSettled()) await settled();
   const cards = syncActive();
-  const kinds = slotKinds();
+  const every = slotKinds();
+  // A slot named after the id or notes column would share its key: every
+  // edit to that card was then looked for under the field's words and lost.
+  // Such a field has no column of its own; the id and notes keep theirs.
+  const kinds = new Map([...every].filter(([slot]) => slot !== ID_COLUMN && slot !== NOTES_COLUMN));
   const slots = [...kinds.keys()];
-  const qtyColumn = kinds.has('qty') ? 'copies' : 'qty';
+  const qtyColumn = ['qty', 'copies', 'quantity', 'count'].find((name) => !every.has(name)) || '_qty';
   const columns = [ID_COLUMN, ...slots, qtyColumn, NOTES_COLUMN];
   let inline = 0;
   const rows = cards.map((card) => {
@@ -1372,9 +1376,18 @@ export function serializeCards({ onlyActive = false } = {}) {
 export function loadCards(data, { missing = {} } = {}) {
   unresolved = {};
   const list = Array.isArray(data?.cards) ? data.cards : null;
+  // Ids are how the table and a sheet find a card again. A file edited or
+  // merged by hand can repeat one, and every edit then landed on the last
+  // card that had it; the second and later get ids of their own.
+  const seen = new Set();
+  const ownId = (id) => {
+    const kept = typeof id === 'string' && id && !seen.has(id) ? id : uid('card');
+    seen.add(kept);
+    return kept;
+  };
   state.project.cards = list?.length
     ? list.map((card) => ({
-        id: typeof card?.id === 'string' ? card.id : uid('card'),
+        id: ownId(card?.id),
         values: card?.values && typeof card.values === 'object' ? { ...card.values } : {},
         qty: readQuantity(card?.qty),
         ...(readNotes(card?.notes) ? { notes: readNotes(card.notes) } : {}),

@@ -148,7 +148,12 @@ extension, which is always kept.
 ### `POST /api/trash`
 
 `{ "path": "templates/old.json" }` — moves the file to
-`workspace/.trash/<YYYYMMDD>/`. Nothing is hard-deleted.
+`workspace/.trash/<YYYYMMDD>/`. Nothing is hard-deleted. The folders every
+workspace has (`exports`, `projects`, `assets/art` and the rest, `.recovery`)
+and the bin itself are refused (`400`); what is inside them is not.
+
+A path, file name or data value that is not a string is refused with `400`, on
+every endpoint. A `write` path ending in `/` names a folder and is refused.
 
 ### `POST /api/forget`
 

@@ -11793,6 +11793,220 @@ try {
   });
   await tableSetup();
 
+  /* ---- 0.37.0: reserved columns, repeated ids, a lost folder, odd requests */
+  // A field slot named `_id` shared its key with the table's id column, so an
+  // edit to that card was looked for under the field's words and dropped.
+  const reservedEdit = await page.evaluate(async () => {
+    const rules = window.TCGForge.editor.objects().find((o) => o.tcgSlot === 'rules');
+    rules.set('tcgSlot', '_id');
+    return !!rules;
+  });
+  await tableOpen();
+  await page.fill('#cardTable [data-card="0"][data-cell="title"]', 'Ember Wyrm Reborn');
+  await tableFoot('Apply');
+  await page.waitForTimeout(600);
+  const reservedAfter = await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    c.syncActive();
+    const table = await c.cardsTable();
+    return {
+      title: c.cardList()[0].values.title,
+      ids: table.rows.map((row) => row._id === c.cardList()[table.rows.indexOf(row)].id),
+      status: document.querySelector('#cardTableStatus')?.textContent || '',
+    };
+  });
+  await tableFoot('Close');
+  await tableFoot('Close');
+  check('a field slot named _id does not take the table\'s id column, and an edit reaches its card',
+    reservedEdit && reservedAfter.title === 'Ember Wyrm Reborn' && reservedAfter.ids.every(Boolean),
+    JSON.stringify(reservedAfter));
+  await tableSetup();
+
+  // A project file that repeats a card id: every edit by id landed on the
+  // last card with it. Each card now gets an id of its own when read.
+  const repeatedIds = await page.evaluate(async () => {
+    try {
+      const p = await import('/js/core/project.js');
+      const c = await import('/js/core/cards.js');
+      const data = await p.serializeProject();
+      data.cards.forEach((card) => { card.id = 'card_twice'; });
+      await p.openProjectData(data, { path: null });
+      const ids = c.cardList().map((card) => card.id);
+      await c.editCards([{ id: ids[0], values: { title: 'First, renamed' } }]);
+      c.syncActive();
+      return { ids, titles: c.cardList().map((card) => card.values.title) };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('a project that repeats a card id gives each card its own, and the table edits the right one',
+    repeatedIds.ids?.length === 3 && new Set(repeatedIds.ids).size === 3 && repeatedIds.ids[0] === 'card_twice'
+      && repeatedIds.titles?.join('|') === 'First, renamed|ash hound|Coal Imp',
+    JSON.stringify(repeatedIds));
+  await tableSetup();
+
+  // The whole .recovery folder taken away: the listing answered 404, the
+  // check gave up, and the tab went on saying its copy was kept.
+  const lostTab = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await lostTab.goto(BASE, { waitUntil: 'networkidle' });
+  await lostTab.waitForFunction(() => !!window.TCGForge?.state?.project?.templateId, null, { timeout: 15000 });
+  await lostTab.waitForTimeout(800);
+  const lostKept = await lostTab.evaluate(async () => {
+    const r = await import('/js/core/recovery.js');
+    window.TCGForge.state.project.name = 'Smoke lost folder';
+    window.TCGForge.state.setDirty(true);
+    return { path: await r.keepCopy(), workspace: window.TCGForge.api.info?.workspace };
+  });
+  const keptDir = lostKept.workspace ? path.join(lostKept.workspace, '.recovery') : null;
+  const awayDir = keptDir ? `${keptDir}-smoke-away` : null;
+  let lostBack = null;
+  if (keptDir && lostKept.path && fs.existsSync(keptDir)) {
+    fs.renameSync(keptDir, awayDir);
+    for (let i = 0; i < 40; i += 1) {
+      await lostTab.waitForTimeout(500);
+      lostBack = { there: fs.existsSync(path.join(lostKept.workspace, lostKept.path)) };
+      if (lostBack.there) break;
+    }
+  }
+  await lostTab.evaluate(async (p) => (await import('/js/core/recovery.js')).forget(p).catch(() => {}), lostKept.path || '-');
+  await lostTab.close();
+  if (awayDir && fs.existsSync(awayDir)) {
+    fs.mkdirSync(keptDir, { recursive: true });
+    for (const name of fs.readdirSync(awayDir)) {
+      if (name !== path.basename(lostKept.path)) fs.renameSync(path.join(awayDir, name), path.join(keptDir, name));
+      else fs.rmSync(path.join(awayDir, name));
+    }
+    fs.rmdirSync(awayDir);
+  }
+  check('a tab writes its copy again when the whole .recovery folder was taken away',
+    !!lostKept.path && lostBack?.there === true, JSON.stringify({ lostKept, lostBack }));
+
+  // Requests no page of ours sends: a list where a path goes, a number for a
+  // file name, a folder named as a file, and a workspace folder to the bin.
+  const oddPost = (route, body) => rawRequest({
+    method: 'POST', path: `/api/${route}`, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }).then((res) => res.status);
+  const odd = {
+    writeList: await oddPost('write', { path: ['a'], content: 'x' }),
+    trashNumber: await oddPost('trash', { path: 123 }),
+    uploadNumber: await oddPost('upload', { category: 'art', filename: 123, data: 'data:image/png;base64,AAAA' }),
+    uploadData: await oddPost('upload', { category: 'art', filename: 'a.png', data: 5 }),
+    writeSlash: await oddPost('write', { path: 'exports/smoke-slash.txt/', content: 'x' }),
+    trashExports: await oddPost('trash', { path: 'exports' }),
+    trashBin: await oddPost('trash', { path: '.trash' }),
+  };
+  const exportsKept = await page.evaluate(async () => {
+    const { api } = await import('/js/core/api.js');
+    return api.listFolder('exports').then(() => true, () => false);
+  });
+  check('odd requests are refused with 400, and workspace folders stay out of the bin',
+    Object.values(odd).every((status) => status === 400) && exportsKept, JSON.stringify({ odd, exportsKept }));
+
+  /* ---- 0.37.0: copy style, paste style -------------------------------- */
+  const styleSetup = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const title = editor.objects().find((o) => o.tcgSlot === 'title');
+    const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+    const effects = await import('/js/core/effects.js');
+    title.set({ fontFamily: 'serif', fontWeight: 'bold', charSpacing: 80, stroke: '#112233', strokeWidth: 2 });
+    effects.setGradientFill(title, { type: 'linear', from: '#ff0000', to: '#0000ff', angle: 0 });
+    effects.setShadow(title, { color: '#00ff00', blur: 6, x: 2, y: 3 });
+    editor.touch();
+    await window.TCGForge.history.settled?.();
+    editor.select(title);
+    return {
+      rules: { left: rules.left, top: rules.top, width: rules.width, text: rules.text, fill: rules.fill, fitSize: rules.tcgFitSize },
+      titleSize: title.fontSize,
+    };
+  });
+  await page.waitForTimeout(600);
+  await page.click('#pCopyStyle');
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    editor.select(editor.objects().find((o) => o.tcgSlot === 'rules'));
+  });
+  await page.keyboard.press('Control+Alt+KeyV');
+  await page.waitForTimeout(600);
+  const pasted = await page.evaluate(() => {
+    const rules = window.TCGForge.editor.objects().find((o) => o.tcgSlot === 'rules');
+    return {
+      font: rules.fontFamily, weight: rules.fontWeight, spacing: rules.charSpacing,
+      stroke: rules.stroke, strokeWidth: rules.strokeWidth, shadow: rules.shadow?.color,
+      gradient: rules.fill?.type, stops: rules.fill?.colorStops?.map((s) => s.color).join(),
+      // A gradient laid across the box it now fills, not the one it came from.
+      across: rules.fill?.coords ? Math.round(rules.fill.coords.x2 - rules.fill.coords.x1) : null,
+      width: rules.width, fitSize: rules.tcgFitSize, fontSize: rules.fontSize,
+      left: rules.left, top: rules.top, text: rules.text,
+      hint: document.querySelector('#pStyleHint')?.textContent || '',
+    };
+  });
+  check('paste style gives a layer another\'s fill, outline, shadow and typeface, and leaves its place, size and words',
+    pasted.font === 'serif' && pasted.weight === 'bold' && pasted.spacing === 80 && pasted.stroke === '#112233'
+      && pasted.strokeWidth === 2 && pasted.shadow === '#00ff00' && pasted.gradient === 'linear'
+      && /ff0000/i.test(pasted.stops) && pasted.across === Math.round(pasted.width)
+      // Each text box keeps the size it was given for its own words.
+      && styleSetup.titleSize !== styleSetup.rules.fitSize
+      && pasted.fitSize === styleSetup.rules.fitSize && pasted.fontSize <= pasted.fitSize
+      && pasted.left === styleSetup.rules.left && pasted.top === styleSetup.rules.top
+      && pasted.text === styleSetup.rules.text && /Holding the style of/.test(pasted.hint),
+    JSON.stringify({ pasted, styleSetup }));
+
+  // One paste is one undo step; it takes the whole style back at once.
+  const styleUndo = await page.evaluate(async () => {
+    const { history, editor } = window.TCGForge;
+    await new Promise((r) => setTimeout(r, 700));
+    history.undo();
+    await history.settled?.();
+    await new Promise((r) => setTimeout(r, 400));
+    const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+    const title = editor.objects().find((o) => o.tcgSlot === 'title');
+    return {
+      font: rules.fontFamily, shadow: !!rules.shadow, stroke: rules.stroke || null, fill: rules.fill,
+      titleFont: title.fontFamily, titleShadow: title.shadow?.color,
+    };
+  });
+  // Only the paste: the source layer's own styling, the step before, stays.
+  check('a paste of a style is undone in one step',
+    styleUndo.font !== 'serif' && !styleUndo.shadow && !styleUndo.stroke
+      && styleUndo.titleFont === 'serif' && styleUndo.titleShadow === '#00ff00'
+      && JSON.stringify(styleUndo.fill) === JSON.stringify(styleSetup.rules.fill),
+    JSON.stringify(styleUndo));
+
+  // A shape takes what a shape has from a text's style, and a style is one
+  // layer's: two selected cannot be copied from. Ctrl+Alt+C in a text box
+  // is AltGr on many keyboards and stays the box's.
+  const styleKinds = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const ls = await import('/js/core/layerStyle.js');
+    const title = editor.objects().find((o) => o.tcgSlot === 'title');
+    const frame = editor.objects().find((o) => o.type === 'rect' && o.tcgSlot !== 'art');
+    editor.select([title, frame]);
+    const fromTwo = ls.copyStyle();
+    const copyDisabled = document.querySelector('#pCopyStyle').disabled
+      || document.querySelector('#pCopyStyle').getAttribute('aria-disabled') === 'true';
+    editor.select(title);
+    ls.copyStyle();
+    editor.select(frame);
+    const count = ls.pasteStyle();
+    return {
+      fromTwo, copyDisabled, count,
+      frameFont: frame.fontFamily ?? null, frameShadow: frame.shadow?.color, frameGradient: frame.fill?.type,
+    };
+  });
+  await page.evaluate(() => window.TCGForge.editor.select(window.TCGForge.editor.objects().find((o) => o.tcgSlot === 'rules')));
+  await page.waitForTimeout(200);
+  const heldBefore = await page.evaluate(async () => (await import('/js/core/layerStyle.js')).copiedStyle()?.from);
+  await page.focus('#pName');
+  await page.keyboard.press('Control+Alt+KeyC');
+  const heldAfter = await page.evaluate(async () => (await import('/js/core/layerStyle.js')).copiedStyle()?.from);
+  await page.$eval('#pName', (n) => n.blur());
+  check('a shape takes a shape\'s share of a text style, and copying needs exactly one layer',
+    styleKinds.fromTwo === null && styleKinds.copyDisabled && styleKinds.count === 1
+      && styleKinds.frameFont === null && styleKinds.frameShadow === '#00ff00' && styleKinds.frameGradient === 'linear'
+      && heldBefore && heldBefore === heldAfter,
+    JSON.stringify({ styleKinds, heldBefore, heldAfter }));
+  await tableSetup();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

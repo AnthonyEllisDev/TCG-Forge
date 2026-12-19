@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.37.0 — copy style, paste style
+
+- **One layer's look on another.** *Properties → Layer → Copy style*
+  (`Ctrl/⌘ + Alt + C`) keeps a layer's fill, outline, shadow, opacity and
+  blend — and for text its typeface and spacing — and *Paste style*
+  (`Ctrl/⌘ + Alt + V`) gives it to every selected layer, each taking what its
+  kind has. Position, size, words, text size and slot stay where they are, and
+  one paste is one undo step. See [`docs/LAYOUT.md`](docs/LAYOUT.md#copy-style-paste-style).
+
+### Fixed
+
+- **A field named `_id` or `_notes` broke the card table.** Its words were read
+  as the card's id, so *Apply* reported the card deleted and dropped the edit.
+  Such a field now has no column of its own; the id and notes keep theirs.
+- **A project file that repeats a card id** sent every table edit for those
+  cards to the last of them. Each card gets an id of its own when the file is
+  opened.
+- **A tab whose `.recovery` folder was deleted** went on saying its unsaved work
+  was kept, and wrote no copy until the next change. It writes the copy again
+  within a few seconds.
+- The local server answers `400`, not `500`, to a path, file name or data that
+  is not text, and to a write path ending in `/`. Workspace folders themselves
+  (`exports`, `projects`…) and the bin can no longer be moved to the bin.
+
 ## 0.36.0 — every card in a table
 
 - **Every card at once.** *Table…* in the card strip shows the whole set as a

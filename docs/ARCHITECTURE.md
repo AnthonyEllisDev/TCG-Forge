@@ -89,6 +89,7 @@ web/
     │   ├── editor.js   the Fabric canvas: zoom, snapping, guides, ordering, clipboard
     │   ├── guides.js   the card's own guides: what a valid list and a file hold
     │   ├── history.js  undo/redo snapshots
+    │   ├── layerStyle.js copy style, paste style: a layer's look as plain JSON
     │   ├── effects.js  fills, strokes, shadows, filters, crop
     │   ├── assets.js   asset index and font registration
     │   ├── icons.js    icons in text: reads icon fonts, {name} tokens
@@ -622,6 +623,20 @@ icons). `editCards()` waits like `addRows()`, writes the records, redraws the
 card on screen through `redrawActive()` if it was one of them, and counts a card
 deleted meanwhile rather than making it again. Sorting reorders the table's
 rows only.
+
+**A copied style is plain JSON, applied by kind** (0.37.0).
+`core/layerStyle.js` reads one layer (`readStyle()`) into a snapshot — opacity,
+blend, shadow, outline, fill through `effects.fillOf()`, a text layer's type
+settings except its size (each box is sized for its own words), a picture's
+`filterValues()` — and `applyStyle()` gives each selected layer what its kind
+(`styleKind()`: text, shape, image, group) can take. A pixel gradient is
+painted again across the target with `effects.paintFill()`, after the words
+have their new size, and auto-fit runs once at the end. Nothing that places or
+identifies a layer is read, so no `tcg*` slot, condition, finish or override
+key moves. `pasteStyle()` refuses (returns `null`) during a card switch or an
+undo step, sets every layer, then one `touch()` — one undo step. `EVT.STYLE`
+tells Properties a style is held. Pasting onto slot art needs nothing more:
+every property it sets is in `PICTURE_LOOK`.
 
 **One dialog, and only its own close** (0.35.0). The `close` a dialog hands out
 does nothing once another dialog is up, and `confirmDialog()`/`promptDialog()`
