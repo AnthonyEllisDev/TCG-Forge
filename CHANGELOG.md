@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.38.0 — deleted cards come back
+
+- **A deleted card can be brought back.** *Deleted (n)…* appears in the card
+  strip once a card has been deleted, and lists every card deleted since the
+  project was opened. *Restore* puts a card back in its old place with its
+  words, pictures and their framing, copies, notes, its own layer changes and
+  its id. The list is not saved; opening another project lets it go. See
+  [`docs/CARDS.md`](docs/CARDS.md#bringing-a-deleted-card-back).
+
+### Fixed
+
+- **A typo in the card table's Copies box set the card to one copy.** While
+  the box held something that was not a number (a stray `e` or `-`, or nothing
+  while retyping) it counted as a change, and *Apply* wrote 1. Such a box is
+  now marked and left out.
+- **Placed art jumped out of its window** when *Paste style*, the outline width
+  or the *Zoom* slider in Card Fields was used while the art was one of several
+  selected layers, and untouched art in such a selection was counted as framed
+  its own way.
+- **A gradient on a layer marked *Only on this card*** was lost on the next card
+  switch, and was never saved. It is now kept with the card.
+- The local server answers `400`, not `500`, to an export that would overwrite
+  a folder of the same name.
+
 ## 0.37.0 — copy style, paste style
 
 - **One layer's look on another.** *Properties → Layer → Copy style*

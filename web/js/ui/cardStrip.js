@@ -27,6 +27,7 @@ import {
   cardList,
   cardsTable,
   captureValues,
+  deletedCards,
   describeOwnChanges,
   isSwitching,
   matchingCards,
@@ -35,12 +36,13 @@ import {
   ownChanges,
   qtyOf,
   removeCard,
+  restoreCard,
   setCardQty,
   settled,
   slotKinds,
   switchCard,
 } from '../core/cards.js';
-import { confirmDialog, toast } from './dialogs.js';
+import { confirmDialog, openModal, toast } from './dialogs.js';
 import { openPicturesDialog } from './picturesPanel.js';
 import { openCardTable } from './cardTable.js';
 
@@ -219,7 +221,8 @@ async function runAction(action) {
       const label = cardLabel(cardList()[index], index);
       const go = await confirmDialog({
         title: 'Delete this card?',
-        message: `“${label}” is removed from the project. The layout and the other cards are not touched.`,
+        message: `“${label}” is removed from the project. The layout and the other cards are not touched. `
+          + 'Until another project is opened, Deleted… in the strip brings it back.',
         confirmLabel: 'Delete card',
         danger: true,
       });
@@ -229,15 +232,74 @@ async function runAction(action) {
       busy = true;
       try {
         if (filter.trim() && next >= 0) await switchCard(next);
-        await removeCard(index);
+        if (await removeCard(index)) toast(`Deleted “${label}”. Deleted… in the strip brings it back.`, 'info', 4200);
       } finally {
         busy = false;
       }
+    } else if (action === 'deleted') {
+      openDeletedDialog();
     }
   } catch (err) {
     toast(`${err.message}`, 'err');
   }
   render();
+}
+
+/**
+ * The cards deleted from this project, newest first, each with a Restore that
+ * puts it back in its old place with everything it had — words, pictures and
+ * their framing, copies, notes and its own layer changes.
+ */
+function openDeletedDialog() {
+  const entries = deletedCards();
+  if (!entries.length) return;
+  const time = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const list = el('div', { class: 'stack', id: 'deletedList' }, entries.map((entry, i) => el('div', { class: 'deleted-row' }, [
+    el('div', { class: 'deleted-text' }, [
+      el('strong', { text: entry.label }),
+      el('span', { class: 'hint', text: `Was card ${entry.index + 1} · deleted at ${time(entry.at)}` }),
+    ]),
+    el('button', {
+      type: 'button',
+      class: 'btn tiny',
+      id: `deletedRestore_${i}`,
+      'aria-label': `Restore ${entry.label}`,
+      text: 'Restore',
+      onClick: () => restore(entry),
+    }),
+  ])));
+  const close = openModal({
+    title: `Deleted cards — ${entries.length}`,
+    body: el('div', { class: 'stack' }, [
+      el('p', {
+        class: 'hint',
+        text: 'Cards deleted since this project was opened. They are not saved with it: '
+          + 'opening or starting another project lets them go.',
+      }),
+      list,
+    ]),
+    buttons: [{ label: 'Close', onClick: (dismiss) => dismiss() }],
+  });
+
+  async function restore(entry) {
+    if (busy) return;
+    close();
+    refreshThumb();
+    busy = true;
+    try {
+      const at = await restoreCard(entry.id);
+      if (at === null) toast('That card cannot come back now — a run is using the canvas, or another project is open.', 'warn', 5200);
+      else toast(`“${entry.label}” is back as card ${at + 1}.`, 'ok');
+    } catch (err) {
+      toast(`Could not restore the card: ${err.message}`, 'err');
+    } finally {
+      busy = false;
+      render();
+      // The button that opened this may have gone with the last card in the
+      // bin; the card brought back is where the keyboard belongs.
+      $('#cardTiles .card-tile.active')?.focus();
+    }
+  }
 }
 
 /**
@@ -363,6 +425,12 @@ function draw() {
   const copies = cards.reduce((sum, card) => sum + qtyOf(card), 0);
   const total = $('#cardDeckTotal');
   if (total) total.textContent = copies === cards.length ? '' : `${copies} in the deck`;
+  const bin = deletedCards().length;
+  const binButton = $('#cardsDeleted');
+  if (binButton) {
+    binButton.hidden = !bin;
+    binButton.textContent = `Deleted (${bin})…`;
+  }
   const single = cards.length <= 1;
   for (const [action, disabled] of [
     ['delete', single],

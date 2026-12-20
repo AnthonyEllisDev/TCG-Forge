@@ -41,8 +41,24 @@ it sits in its window is each card's own — see
 | **⇠ / ⇢** | move this card earlier or later in the list |
 | **Table…** | every card's fields side by side, to change them in one place — see [Every card in a table](#every-card-in-a-table) |
 | **Delete** | remove this card, after asking. The last card cannot be deleted |
+| **Deleted (n)…** | bring back a card deleted since the project was opened — see [Bringing a deleted card back](#bringing-a-deleted-card-back). Shown only while there is one |
 | **Copies** | how many of this card the deck wants — see below |
 | **Filter** box | show only the cards that match — see [Finding a card](#finding-a-card) |
+
+### Bringing a deleted card back
+
+A deleted card is not gone straight away. **Deleted (n)…** appears in the strip
+beside **Delete**, and lists the cards deleted since the project was opened,
+newest first, with the place each one had. **Restore** puts a card back in
+that place (at the end, if the set has since grown shorter) and shows it, with
+everything it had: its words and pictures, how each picture was framed, its
+copies, its notes, its own layer changes, and its id, so a sheet saved with
+*Save as CSV* still finds it.
+
+The list belongs to this session and this project. It is not saved, and
+opening or starting another project lets it go — save before then if a card
+matters. It keeps the last thirty cards deleted. Restoring is not a step
+**Ctrl+Z** takes back; delete the card again instead.
 
 Tiles show a thumbnail once a card has been on screen this session, and the
 card's first words either way. Thumbnails are not saved in the project file:
@@ -171,9 +187,10 @@ version of a marked layer, do it from a card that has not marked it.
 - Exporting or printing every card draws each card with its own changes. A
   spreadsheet run in the batch dialog draws the layout, whichever card is on
   screen.
-- Only a plain fill colour can be a card's own. A layer with a gradient can
-  still be moved, resized, turned or faded for one card, but a change to its
-  fill is a change to the layout.
+- A card's own fill can be a plain colour or a gradient (set in Properties or
+  by *Paste style*) over a layer the layout fills with a plain colour. A layer
+  whose layout fill is a gradient can still be moved, resized, turned or faded
+  for one card, but a change to its fill is a change to the layout.
 
 This is Magic Set Editor's *options specific to this card*, for layout rather
 than style settings.
@@ -454,7 +471,8 @@ A project from 0.7.0 on is version 2 and carries two more keys:
   The file stays version 2 — an older TCG Forge ignores the key (and drops it
   if it saves the file).
 - `overrides` (0.11.0) is a card's own changes, keyed by the layer's `tcgId`,
-  holding only what differs from the layout. Written only when a card has
+  holding only what differs from the layout. A gradient fill is held as its
+  kind, angle and stops (since 0.38.0). Written only when a card has
   some; the `canvas` is always the layout without them. Like `qty`, it needs no
   new version: an older TCG Forge shows every card with the layout.
 - `framing` (0.17.0) is how each art slot frames its picture: `zoom` over the

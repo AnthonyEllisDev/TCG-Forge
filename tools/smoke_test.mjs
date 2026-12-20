@@ -12007,6 +12007,189 @@ try {
     JSON.stringify({ styleKinds, heldBefore, heldAfter }));
   await tableSetup();
 
+  /* ---- 0.38.0: copies typed wrong, art in a selection, a card's gradient */
+  // A number box reads '' while it holds a half-typed 'e' or '-'; the table
+  // took that as a change and Apply made the card's copies 1.
+  await page.evaluate(async () => (await import('/js/core/cards.js')).setCardQty(0, 3));
+  await tableOpen();
+  await page.click('#cardTable [data-card="0"][data-cell="qty"]');
+  await page.keyboard.press('End');
+  await page.keyboard.type('e');
+  const badQtyStatus = await page.$eval('#cardTableStatus', (n) => n.textContent);
+  const badQtyInvalid = await page.$eval('#cardTable [data-card="0"][data-cell="qty"]', (n) => n.getAttribute('aria-invalid'));
+  await page.keyboard.press('Control+Enter');
+  await page.waitForTimeout(400);
+  const badQtyAfter = await page.evaluate(async () => (await import('/js/core/cards.js')).cardList()[0].qty);
+  await tableFoot('Close');
+  check('a Copies box holding no number is no change, and Apply leaves the card\'s copies alone',
+    badQtyAfter === 3 && badQtyInvalid === 'true' && /Nothing changed yet/.test(badQtyStatus) && /not a number/.test(badQtyStatus),
+    JSON.stringify({ badQtyAfter, badQtyInvalid, badQtyStatus }));
+  await tableSetup();
+
+  // Inside a multi-layer selection a layer's centre point is the card's but
+  // its position is the selection's: art put back by one through the other
+  // left its window, and Zoom read untouched art as moved and moved it.
+  const inSelection = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    const c = await import('/js/core/cards.js');
+    const ls = await import('/js/core/layerStyle.js');
+    const fx = await import('/js/core/effects.js');
+    await t.setFieldImage('art', '/files/assets/backgrounds/starfield.svg', { assetPath: 'assets/backgrounds/starfield.svg' });
+    await c.settled();
+    const art = () => editor.findBySlot('art')[0];
+    const title = editor.objects().find((o) => o.tcgSlot === 'title');
+    const at = () => {
+      editor.canvas.discardActiveObject();
+      const p = art().getCenterPoint();
+      return `${Math.round(p.x)},${Math.round(p.y)}`;
+    };
+    const before = at();
+    editor.select(editor.objects().find((o) => o.tcgName === 'Cost gem'));
+    ls.copyStyle();
+    editor.select([art(), title]);
+    const framingInSelection = JSON.stringify(t.readFraming(art()));
+    ls.pasteStyle();
+    const afterPaste = at();
+    editor.select([art(), title]);
+    fx.setStroke(art(), { width: 5 });
+    const afterStroke = at();
+    return { before, framingInSelection, afterPaste, afterStroke, art: c.ownChanges().art };
+  });
+  check('art in a multi-layer selection keeps its window through paste style and outline width, and reads as unframed',
+    inSelection.afterPaste === inSelection.before && inSelection.afterStroke === inSelection.before
+      && inSelection.framingInSelection === 'null' && inSelection.art === 0,
+    JSON.stringify(inSelection));
+  await page.keyboard.press('Escape');
+  await tableSetup();
+
+  // A card's own layer kept its fill only as a colour string, so a gradient
+  // set on it (by the panel or by paste style) went on the next switch.
+  const ownGradient = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const fx = await import('/js/core/effects.js');
+    const p = await import('/js/core/project.js');
+    const plate = () => editor.objects().find((o) => o.tcgName === 'Text panel');
+    c.setOverride(plate(), true);
+    fx.paintFill(plate(), { type: 'linear', angle: 90, colorStops: [{ offset: 0, color: '#ff0000' }, { offset: 1, color: '#00ff00' }] });
+    editor.touch();
+    await c.switchCard(0);
+    const other = typeof plate().fill === 'string' ? 'solid' : plate().fill?.type;
+    await c.switchCard(1);
+    const back = plate().fill;
+    const saved = (await p.serializeProject()).cards[1].overrides || {};
+    const kept = Object.values(saved).map((patch) => patch.fill?.colorStops?.[0]?.color).filter(Boolean);
+    return { other, back: back?.type, first: back?.colorStops?.[0]?.color, kept };
+  });
+  check('a gradient on a card\'s own layer is kept through a switch and in the saved file, and not given to other cards',
+    ownGradient.other === 'solid' && ownGradient.back === 'linear' && ownGradient.first === '#ff0000'
+      && ownGradient.kept.includes('#ff0000'),
+    JSON.stringify(ownGradient));
+  await tableSetup();
+
+  // An overwriting export onto a name that is a folder failed half-way: 500.
+  const exportOverFolder = await page.evaluate(async () => {
+    const post = (body) => fetch('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    await post({ filename: 'x.png', data: 'aGk=', folder: 'smoke-in-the-way' });
+    const res = await post({ filename: 'smoke-in-the-way', data: 'aGk=', overwrite: true });
+    await fetch('/api/trash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: 'exports/smoke-in-the-way' }) });
+    return { status: res.status, error: (await res.json()).error || '' };
+  });
+  check('an export that would overwrite a folder is refused with 400, not a 500',
+    exportOverFolder.status === 400 && /folder/.test(exportOverFolder.error), JSON.stringify(exportOverFolder));
+
+  /* ---- 0.38.0: deleted cards come back -------------------------------- */
+  // Delete through the strip, then bring the card back through Deleted…: it
+  // returns to its old place with its words, copies, notes, own layer
+  // changes and id, and the keyboard lands on it.
+  const binBefore = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    c.setCardQty(1, 4);
+    c.setCardNotes(1, 'too strong at 3');
+    c.setOverride(editor.objects().find((o) => o.tcgName === 'Text panel'), true);
+    editor.objects().find((o) => o.tcgName === 'Text panel').set('opacity', 0.4);
+    editor.touch();
+    c.syncActive();
+    const card = c.cardList()[1];
+    return { id: card.id, binned: c.deletedCards().length, count: c.cardList().length };
+  });
+  await page.click('[data-card-action="delete"]');
+  await page.waitForTimeout(200);
+  await tableFoot('Delete card');
+  await page.waitForTimeout(600);
+  const binShown = await page.evaluate(() => ({
+    hidden: document.querySelector('#cardsDeleted').hidden,
+    text: document.querySelector('#cardsDeleted').textContent,
+    count: window.TCGForge.state.project.cards.length,
+  }));
+  await page.click('#cardsDeleted');
+  await page.waitForTimeout(200);
+  const binRows = await page.$$eval('#deletedList .deleted-row', (rows) => rows.map((r) => r.textContent));
+  await page.focus('#deletedRestore_0');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(800);
+  const binAfter = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const card = c.cardList()[1];
+    return {
+      active: c.activeIndex(), count: c.cardList().length, id: card.id, title: card.values.title,
+      qty: card.qty, notes: c.notesOf(card), own: c.ownChanges(1).layers,
+      opacity: editor.objects().find((o) => o.tcgName === 'Text panel').opacity,
+      binned: c.deletedCards().length,
+      focus: document.activeElement?.classList.contains('card-tile') && document.activeElement.classList.contains('active'),
+      dirty: window.TCGForge.state.dirty,
+    };
+  });
+  check('a deleted card comes back from Deleted… in its old place with everything it had, and the keyboard lands on it',
+    !binShown.hidden && binShown.text === `Deleted (${binBefore.binned + 1})…` && binShown.count === 2
+      && binRows.length === binBefore.binned + 1 && /ash hound/i.test(binRows[0]) && /Was card 2/.test(binRows[0])
+      && binAfter.active === 1 && binAfter.count === 3 && binAfter.id === binBefore.id && /ash hound/i.test(binAfter.title)
+      && binAfter.qty === 4 && binAfter.notes === 'too strong at 3' && binAfter.own === 1 && binAfter.opacity === 0.4
+      && binAfter.binned === binBefore.binned && binAfter.focus && binAfter.dirty,
+    JSON.stringify({ binBefore, binShown, binRows, binAfter }));
+  await tableSetup();
+
+  // A card brought back before the one on screen moves it along; the card on
+  // screen must still be saved into its own record, words typed and all.
+  const binBeforeActive = await page.evaluate(async () => {
+    const t = await import('/js/core/templates.js');
+    const c = await import('/js/core/cards.js');
+    await c.switchCard(2);
+    await c.removeCard(0);
+    t.setFieldText('title', 'Coal Imp, typed');
+    const binned = c.deletedCards().length;
+    const id = c.deletedCards()[0].id;
+    const at = await c.restoreCard(id);
+    await c.switchCard(0);
+    return { at, titles: c.cardList().map((card) => card.values.title), bin: binned - c.deletedCards().length };
+  });
+  check('a card restored before the one on screen does not overwrite it',
+    binBeforeActive.at === 0 && binBeforeActive.bin === 1
+      && JSON.stringify(binBeforeActive.titles) === JSON.stringify(['Ember Wyrm', 'ash hound', 'Coal Imp, typed']),
+    JSON.stringify(binBeforeActive));
+  await tableSetup();
+
+  // The bin belongs to the project it was filled in: another project opened
+  // cannot take a card from it, and the button goes.
+  const binOtherProject = await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    const p = await import('/js/core/project.js');
+    await c.removeCard(2);
+    const before = c.deletedCards().length;
+    const id = c.deletedCards()[0]?.id;
+    await p.newProject();
+    await c.settled();
+    await new Promise((r) => setTimeout(r, 200));
+    return { before, after: c.deletedCards().length, restored: await c.restoreCard(id), hidden: document.querySelector('#cardsDeleted').hidden };
+  });
+  check('deleted cards stay with their project: another one opened has an empty bin and cannot restore them',
+    binOtherProject.before >= 1 && binOtherProject.after === 0 && binOtherProject.restored === null && binOtherProject.hidden,
+    JSON.stringify(binOtherProject));
+  await tableSetup();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

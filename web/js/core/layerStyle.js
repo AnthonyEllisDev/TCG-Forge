@@ -72,7 +72,9 @@ export function applyStyle(obj, style) {
   const kind = styleKind(obj);
   // An outline is part of a layer's size. Placed art sits in its window by
   // its middle, and must not be taken to have been moved (as setStroke).
-  const centre = obj.tcgArtBox ? obj.getCenterPoint() : null;
+  // Read and put back in the layer's own parent's coordinates: inside a
+  // multi-layer selection those are the selection's, not the card's.
+  const centre = obj.tcgArtBox ? obj.getRelativeCenterPoint() : null;
   for (const key of SHARED) if (style[key] !== undefined) obj.set(key, style[key]);
   obj.set('shadow', style.shadow ? new fabric.Shadow(style.shadow) : null);
   if (kind !== 'group' && style.kind !== 'group') {

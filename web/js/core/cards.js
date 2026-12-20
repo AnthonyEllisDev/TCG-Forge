@@ -43,6 +43,7 @@ import {
   readFraming,
 } from './templates.js';
 import { OVERRIDE_KEYS, overrideKeysFor, revertToLayout } from './objects.js';
+import { fillOf, isGradient, paintFill } from './effects.js';
 import { slugify, uid } from '../util/dom.js';
 
 /**
@@ -420,12 +421,24 @@ function layoutValues(obj) {
   return Object.fromEntries(overrideKeysFor(obj).map((key) => [key, obj[key]]));
 }
 
+/**
+ * A card's own gradient is kept as effects.fillOf() reads it: plain JSON with
+ * stops, which paintFill() lays again across the layer as the card has it.
+ */
+function plainGradient(value) {
+  const stops = value?.gradient ? value.gradient.colorStops : value?.colorStops;
+  return value && typeof value === 'object' && Array.isArray(stops) && stops.length > 0;
+}
+
 /** Keep only what a card may change, in a shape that can be set. */
 function cleanPatch(patch) {
   const out = {};
   for (const key of OVERRIDE_KEYS) {
     const value = patch?.[key];
-    if (key === 'fill' ? typeof value === 'string' : Number.isFinite(value)) out[key] = value;
+    if (key === 'fill') {
+      if (typeof value === 'string') out.fill = value;
+      else if (plainGradient(value)) out.fill = JSON.parse(JSON.stringify(value));
+    } else if (Number.isFinite(value)) out[key] = value;
   }
   return out;
 }
@@ -453,7 +466,9 @@ function captureOverrides() {
     for (const obj of changed) {
       const patch = {};
       for (const [key, base] of Object.entries(obj.tcgBase)) {
-        if (obj[key] !== base) patch[key] = obj[key];
+        if (obj[key] === base) continue;
+        // A gradient is a live object; the record keeps what draws it again.
+        patch[key] = key === 'fill' && isGradient(obj.fill) ? fillOf(obj) : obj[key];
       }
       // A layer marked with nothing changed yet is still marked: the next
       // nudge belongs to this card.
@@ -474,9 +489,13 @@ export function showOverrides(overrides) {
     const obj = editor.objects().find((o) => o.tcgId === id);
     if (!canOverride(obj)) continue;
     const base = layoutValues(obj);
-    const own = Object.entries(cleanPatch(patch)).filter(([key]) => key in base);
-    obj.set({ tcgBase: base, ...Object.fromEntries(own) });
+    const own = Object.fromEntries(Object.entries(cleanPatch(patch)).filter(([key]) => key in base));
+    const gradient = typeof own.fill === 'object' ? own.fill : null;
+    if (gradient) delete own.fill;
+    obj.set({ tcgBase: base, ...own });
     obj.initDimensions?.();
+    // After the size, which a gradient laid in pixels is stretched across.
+    if (gradient) paintFill(obj, gradient);
     obj.setCoords();
     touched.push(obj);
   }
@@ -889,18 +908,77 @@ export async function addCard({ copy = false } = {}) {
   return at;
 }
 
-/** Remove a card. The last one cannot go: a project is at least one card. */
+/**
+ * Remove a card. The last one cannot go: a project is at least one card. It
+ * is kept in this session's bin (restoreCard).
+ */
 export async function removeCard(index = state.project.activeCard) {
   const cards = cardList();
   if (cards.length <= 1 || index < 0 || index >= cards.length) return false;
   if (index === state.project.activeCard) {
     await switchCard(index === cards.length - 1 ? index - 1 : index + 1);
   }
-  cards.splice(index, 1);
+  const [card] = cards.splice(index, 1);
+  keepDeleted(card, index);
   if (index < state.project.activeCard) state.project.activeCard -= 1;
   state.setDirty(true);
   bus.emit(EVT.CARDS, cards);
   return true;
+}
+
+/* --------------------------------------------------------- deleted cards -- */
+
+/**
+ * Deleted cards are kept, whole, to be brought back while the project they
+ * came from is still open: a delete is the one change to the set that undo
+ * cannot reach, since card records live outside the canvas history. The bin
+ * is this session's only — it is not saved, and opening or starting another
+ * project leaves it behind.
+ */
+export const MAX_DELETED = 30;
+let deleted = [];   // { card, index, opened, at }, oldest first
+
+/** The deleted cards of the project on screen, newest first. */
+export function deletedCards() {
+  const kinds = slotKinds();
+  return deleted
+    .filter((entry) => entry.opened === state.project.opened)
+    .reverse()
+    .map(({ card, index, at }) => ({ id: card.id, index, at, label: cardLabel(card, index, kinds) }));
+}
+
+function keepDeleted(card, index) {
+  // Another project's cards can never come back here, so they go now.
+  deleted = deleted.filter((entry) => entry.opened === state.project.opened);
+  deleted.push({ card: JSON.parse(JSON.stringify(card)), index, opened: state.project.opened, at: Date.now() });
+  if (deleted.length > MAX_DELETED) deleted.shift();
+}
+
+/**
+ * Put a deleted card back where it was (or at the end, if the set is now
+ * shorter) and show it. Returns its index, or null when it is not in this
+ * project's bin or the canvas is taken by a run.
+ */
+export async function restoreCard(id) {
+  await history.settled();
+  while (!isSettled()) await settled();
+  if (isRendering()) return null;
+  const entry = deleted.find((e) => e.card.id === id && e.opened === state.project.opened);
+  if (!entry) return null;
+  const cards = syncActive();
+  if (cards.length >= MAX_CARDS) throw new Error(`a project holds at most ${MAX_CARDS} cards`);
+  const card = JSON.parse(JSON.stringify(entry.card));
+  // Its id is what a saved sheet finds it by; kept unless a card took it since.
+  if (cards.some((c) => c.id === card.id)) card.id = uid('card');
+  const at = Math.min(entry.index, cards.length);
+  deleted.splice(deleted.indexOf(entry), 1);
+  cards.splice(at, 0, card);
+  // The pointer still has to name the card on screen when the switch saves it.
+  if (at <= state.project.activeCard) state.project.activeCard += 1;
+  await switchCard(at);
+  state.setDirty(true);
+  bus.emit(EVT.CARDS, cards);
+  return at;
 }
 
 /** Move a card one place along the list. */

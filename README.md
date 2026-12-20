@@ -145,22 +145,22 @@ preview, a progress log and a cancel button. See [`docs/BATCH.md`](docs/BATCH.md
 
 **A whole set in one project.** A strip of cards under the canvas: every card
 shares the layout and keeps its own words and artwork, so a set-wide change is
-one edit. Add, duplicate, reorder and delete cards, turn a spreadsheet — or a
-folder of pictures — into cards you can go on editing, hand finished artwork
-to the cards it is named after, give each card a number of copies, nudge or
-recolour a layer on one card without touching the rest, move and zoom each
-card's picture in its art window, see at a glance which cards have their own
-changes (and reset them), point every card at a picture that was moved or
-renamed in one go, and export or print every card at once. **Table…** shows every card's fields side by side, to change
-them in one place; **Save as CSV** writes the whole set out as a spreadsheet;
-edit it there and load it back, and the same cards are updated in place. In a
-big set, the strip's **filter** finds cards by any field — `type:sorcery`,
-`"draw a card"`, `#12`, `has:changes` — and Page Down steps through the
-matches. Each card can carry **notes** that are never printed — playtest
-results, questions, "needs new art" — and `has:notes` finds them. Exporting
-every card can also write a **set list page** beside the images: the whole set,
-picture and words, as one `index.html` to share. See
-[`docs/CARDS.md`](docs/CARDS.md).
+one edit. Add, duplicate, reorder and delete cards (and bring a deleted one
+back), turn a spreadsheet — or a folder of pictures — into cards you can go on
+editing, hand finished artwork to the cards it is named after, give each card
+a number of copies, nudge or recolour a layer on one card without touching the
+rest, move and zoom each card's picture in its art window, see at a glance
+which cards have their own changes (and reset them), point every card at a
+picture that was moved or renamed in one go, and export or print every card at
+once. **Table…** shows every card's fields side by side, to change them in one
+place; **Save as CSV** writes the whole set out as a spreadsheet; edit it
+there and load it back, and the same cards are updated in place. In a big set,
+the strip's **filter** finds cards by any field — `type:sorcery`, `"draw a
+card"`, `#12`, `has:changes` — and Page Down steps through the matches. Each
+card can carry **notes** that are never printed — playtest results, questions,
+"needs new art" — and `has:notes` finds them. Exporting every card can also
+write a **set list page** beside the images: the whole set, picture and words,
+as one `index.html` to share. See [`docs/CARDS.md`](docs/CARDS.md).
 
 **Decks, not just sets.** A count column in the spreadsheet — `qty`, `copies`,
 whatever you call it — makes a deck out of a set: four of this, one of that.

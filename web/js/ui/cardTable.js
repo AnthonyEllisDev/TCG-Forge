@@ -20,6 +20,10 @@ import { openModal, toast } from './dialogs.js';
 /** The number box's own limits, which a card's copies are read within. */
 const MAX_COPIES = 999;
 
+/** Whether a Copies box holds a number at all (it is clamped on Apply). */
+const wholeCount = (input) => !input.validity.badInput && input.value.trim() !== ''
+  && Number.isFinite(Number(input.value));
+
 /**
  * Open the table. `onGo(index)` shows a card in the editor when its number is
  * pressed; it is offered only while nothing is waiting to be applied.
@@ -56,7 +60,9 @@ export async function openCardTable({ onGo } = {}) {
     status.textContent = count
       ? `${count} ${count === 1 ? 'change' : 'changes'} waiting — Apply writes ${count === 1 ? 'it' : 'them'} to the cards${of}.`
       : `Nothing changed yet${of}.`;
-    status.classList.toggle('warn', !!count);
+    const unread = tbody.querySelectorAll('input[aria-invalid="true"]').length;
+    if (unread) status.textContent += ` A Copies box that is not a number is left as it was.`;
+    status.classList.toggle('warn', !!count || !!unread);
   };
 
   // A cost wants a narrow box and rules text a wide one; the words already
@@ -200,7 +206,19 @@ export async function openCardTable({ onGo } = {}) {
       input.value = value;
     }
     input.classList.toggle('changed', value !== before);
-    input.addEventListener('input', () => record(entry, column.key, input.value, input));
+    input.addEventListener('input', () => {
+      // A number box reads '' while it holds a half-typed '-' or 'e', or is
+      // cleared to type again; that is no count, and Apply made it 1.
+      if (column.kind === 'qty') {
+        const bad = !wholeCount(input);
+        input.setAttribute('aria-invalid', bad ? 'true' : 'false');
+        if (bad) {
+          record(entry, column.key, before, input);
+          return;
+        }
+      }
+      record(entry, column.key, input.value, input);
+    });
     return el('td', { class: `ct-${column.kind}${column.width ? ` ct-${column.width}` : ''}` }, [input]);
   };
 
@@ -247,7 +265,10 @@ export async function openCardTable({ onGo } = {}) {
     const changes = [...edits].map(([id, cells]) => {
       const change = { id };
       for (const [key, value] of Object.entries(cells)) {
-        if (key === qtyColumn) change.qty = Math.min(MAX_COPIES, Math.max(1, Math.round(Number(value)) || 1));
+        if (key === qtyColumn) {
+          const count = Math.round(Number(value));
+          if (Number.isFinite(count)) change.qty = Math.min(MAX_COPIES, Math.max(1, count));
+        }
         else if (key === NOTES_COLUMN) change.notes = value;
         else (change.values ||= {})[key] = value;
       }

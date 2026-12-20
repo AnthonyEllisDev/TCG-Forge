@@ -40,7 +40,7 @@ from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
 APP_NAME = "TCG Forge"
-APP_VERSION = "0.37.0"
+APP_VERSION = "0.38.0"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(ROOT, "web")
@@ -543,6 +543,9 @@ class ForgeHandler(SimpleHTTPRequestHandler):
             # Batch runs overwrite deliberately; single exports never clobber.
             dest = (os.path.join(target_dir, filename) if body.get("overwrite")
                     else unique_path(target_dir, filename))
+            # Overwriting a folder of that name would fail half-way as a 500.
+            if os.path.isdir(dest):
+                raise ValueError("a folder of that name is in the way")
             with open(dest, "wb") as fh:
                 fh.write(data)
             r = rel_path(dest)

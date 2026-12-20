@@ -638,6 +638,21 @@ undo step, sets every layer, then one `touch()` — one undo step. `EVT.STYLE`
 tells Properties a style is held. Pasting onto slot art needs nothing more:
 every property it sets is in `PICTURE_LOOK`.
 
+**A deleted card is kept whole, for the project it left** (0.38.0).
+`cards.removeCard()` hands the record it took out of the list — a deep copy,
+already brought up to date by the switch away from it — to a module-level bin
+with its index and the project's `state.project.opened` token; `deletedCards()`
+lists only the entries whose token is the one open now, so New, Open and a
+template load let them go without being told. `restoreCard(id)` waits like
+`addCard()`, refuses during a run, puts the record back at `min(index,
+length)` under its own id (a fresh one if a card has taken it), moves the
+active pointer along when the card goes in before it — the switch saves the
+card on screen into the record the pointer names — then switches to it. The
+bin is not saved and not part of the canvas history; at most `MAX_DELETED`
+(30) are kept. A card's own gradient fill is kept in `overrides` as
+`effects.fillOf()` JSON and painted again with `paintFill()` after the size,
+since Fabric's live gradient object does not belong in a record.
+
 **One dialog, and only its own close** (0.35.0). The `close` a dialog hands out
 does nothing once another dialog is up, and `confirmDialog()`/`promptDialog()`
 wait until the screen is free. After such a wait the project may have changed,

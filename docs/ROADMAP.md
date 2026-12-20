@@ -130,6 +130,9 @@ it.
 - **Copy style, paste style** (0.37.0) — one layer's fill, outline, shadow and
   font given to others in one step, each taking what its kind has. See
   [`LAYOUT.md`](LAYOUT.md#copy-style-paste-style).
+- **Deleted cards come back** (0.38.0) — a card deleted by mistake is listed
+  until another project is opened, and restored to its place with everything
+  it had. See [`CARDS.md`](CARDS.md#bringing-a-deleted-card-back).
 
 ## Next
 

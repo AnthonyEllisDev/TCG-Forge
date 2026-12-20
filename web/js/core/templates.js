@@ -358,10 +358,10 @@ export function readFraming(img) {
   if (!isPlacedArt(img) || !img.width || !img.height || !img.scaleX) return null;
   const box = img.tcgArtBox;
   const cover = Math.max(box.width / img.width, box.height / img.height);
-  // Inside a multi-layer selection a layer's centre is the selection's.
-  const centre = img.group
-    ? fabric.util.transformPoint(img.getCenterPoint(), img.group.calcTransformMatrix())
-    : img.getCenterPoint();
+  // Card coordinates even inside a multi-layer selection: Fabric already
+  // carries the selection's transform into this point, so applying it again
+  // read untouched art as moved and Zoom then moved it for real.
+  const centre = img.getCenterPoint();
   const framing = {
     zoom: round(img.scaleX / cover, 4),
     x: round((centre.x - (box.left + box.width / 2)) / box.width, 4),

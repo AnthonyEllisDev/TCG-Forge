@@ -818,8 +818,9 @@
 #statusbar .status-recovery:hover { color: var(--text); }
 #statusbar .status-recovery:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* unsaved work kept by an earlier session (ui/recoveryPanel.js) */
-.recovery-row {
+/* unsaved work kept by an earlier session (ui/recoveryPanel.js), and deleted cards (ui/cardStrip.js) */
+.recovery-row,
+.deleted-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -828,8 +829,10 @@
   border-radius: var(--r-md);
   background: var(--bg-raised);
 }
-.recovery-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
-.recovery-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recovery-text,
+.deleted-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.recovery-text strong,
+.deleted-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .finish-previews { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 .finish-preview { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
@@ -1088,3 +1091,4 @@
   border-color: var(--gold);
   background: var(--gold-soft);
 }
+.card-table td input[aria-invalid="true"] { border-color: var(--danger); }

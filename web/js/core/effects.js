@@ -115,7 +115,7 @@ export function setGradientFill(obj, { type = 'linear', from = '#5b7cfa', to = '
   ]);
 }
 
-const isGradient = (fill) => fill?.type === 'linear' || fill?.type === 'radial';
+export const isGradient = (fill) => fill?.type === 'linear' || fill?.type === 'radial';
 
 /**
  * Change one thing about a layer's gradient — `type`, `angle`, `from` or
@@ -176,8 +176,9 @@ export function strokeStyleOf(obj) {
 export function setStroke(obj, { color, alpha, width, style } = {}) {
   // An outline is part of a layer's size, so a new width moves its middle.
   // Placed art sits in its window by its middle: it would slide off-centre,
-  // and the card on screen be taken to have framed it so.
-  const centre = obj.tcgArtBox ? obj.getCenterPoint() : null;
+  // and the card on screen be taken to have framed it so. Its parent's
+  // coordinates, which are the selection's inside a multi-layer selection.
+  const centre = obj.tcgArtBox ? obj.getRelativeCenterPoint() : null;
   // Dashes are sized from the width, so a new width draws them again.
   const dashes = style ?? (width === undefined ? null : strokeStyleOf(obj));
   if (color !== undefined) obj.set('stroke', width === 0 ? obj.stroke : recolour(obj.stroke, color));
