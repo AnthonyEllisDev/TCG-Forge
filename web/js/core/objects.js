@@ -59,6 +59,7 @@ export const CUSTOM_PROPS = [
   'tcgPlaceholder',
   'tcgArtLook',
   'tcgFinish',
+  'tcgChoices',
   'tcgBase',
   '_baseWidth',
   '_baseHeight',

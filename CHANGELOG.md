@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.39.0 — choice fields
+
+- **A field can be a list.** Type a field's words into *Properties →
+  Typography → Choices*, one per line, and Card Fields shows that field as a
+  drop-down instead of a box; so does the card table. Rarity, card type and
+  colour are picked, not typed, so a layer shown only while the rarity is
+  `rare` is never missed by a typo — and the *Value* box of such a rule
+  suggests the same words. The list is saved with the layout. A card whose
+  words are not on the list keeps them, shown as *(not in the list)*. See
+  [`docs/TEMPLATES.md`](docs/TEMPLATES.md#choice-fields).
+
+### Fixed
+
+- **A replaced picture landed half a card away** when another layer was added
+  to the selection while the new picture was still being read in.
+- **`Ctrl/⌘ + Alt + C` and `V` did nothing** while a tick box or a list in
+  Properties had the focus. Only a text box keeps them now.
+
 ## 0.38.0 — deleted cards come back
 
 - **A deleted card can be brought back.** *Deleted (n)…* appears in the card

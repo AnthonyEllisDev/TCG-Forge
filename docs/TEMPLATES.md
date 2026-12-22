@@ -26,6 +26,37 @@ slot follows it. Typing a name another field already has joins that field:
 the layer then shows that field's words. The old name's words stay in each
 card's record, so an undo of the rename finds them where they were.
 
+## Choice fields
+
+A text field can offer its words as a list. Select the slot's layer and type
+the words into **Properties → Typography → Choices**, one per line:
+
+```
+Common
+Uncommon
+Rare
+```
+
+Card Fields then shows that field as a drop-down instead of a box, and so
+does the card table — a rarity, a card type or a colour is picked, not typed,
+on every card. Blank lines and repeats are dropped; spaces around a word are
+trimmed. Empty the box to make the field free text again. A list needs a field
+slot; the box is greyed out on a layer without one.
+
+The list belongs to the layout (it is stored as `tcgChoices` on the layer, an
+array of strings), so every card offers the same words and a template carries
+them. What a card holds is still plain text: a spreadsheet row or an older
+project whose words are not on the list keeps them, and the drop-down shows
+them marked *(not in the list)* until something else is picked. A choice may
+hold `{icon}` names and `<b>`/`<i>` tags; a layer set to UPPERCASE still reads
+its capitals as the choice they came from. At most 100 choices of 200
+characters each are taken from the box.
+
+Choices pair with conditional layers: the **Value** box of a rule on that
+field suggests the same words, so the rarity symbol's `rare` is spelt as the
+list spells it. A file with choices opened in a version before 0.39.0 shows
+the field as an ordinary box.
+
 ## Conditional layers
 
 A layer can follow a field. Select it and choose **Properties → Layer → Show this
@@ -234,7 +265,7 @@ It is stored as `tcgFitMin` on the layer, in pixels. A build from before
 | --- | --- |
 | `id` | filename stem; must be unique |
 | `card` | geometry applied when the template loads; `guides` (optional) holds the layout's guides in card pixels — `x` vertical, `y` horizontal |
-| `fields` | form definition. `type` is `text`, `multiline` or `image`; `order` sorts the panel |
+| `fields` | form definition. `type` is `text`, `multiline` or `image`; `order` sorts the panel. A field's choices live on its layer (`tcgChoices`), not here |
 | `canvas` | exactly what `canvas.toObject()` produced, including the `tcg*` properties. Images name their file by workspace path (`tcgAsset`, with `src` under `/files/`), never by a full URL |
 
 Any layer carrying a `tcgSlot` that is *not* listed in `fields` is still picked

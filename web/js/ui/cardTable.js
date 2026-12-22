@@ -10,11 +10,12 @@
  * Sorting a column changes the order of the rows here, never of the cards.
  */
 
-import { $, el } from '../util/dom.js';
+import { $, el, fillChoices } from '../util/dom.js';
 import { state } from '../core/state.js';
 import { isRendering } from '../core/batch.js';
 import { plainText } from '../core/markup.js';
 import { activeIndex, cardsTable, editCards, matchingCards, NOTES_COLUMN } from '../core/cards.js';
+import { choicesOf, matchChoice } from '../core/templates.js';
 import { openModal, toast } from './dialogs.js';
 
 /** The number box's own limits, which a card's copies are read within. */
@@ -193,6 +194,16 @@ export async function openCardTable({ onGo } = {}) {
     const value = String(cellText(entry, column.key));
     const before = String(entry.row[column.key] ?? '');
     let input;
+    const choices = column.kind === 'text' ? choicesOf(column.key) : [];
+    if (choices.length) {
+      // The same list Card Fields offers, so the table cannot misspell what
+      // a layer's condition compares against.
+      input = el('select', { 'aria-label': name, 'data-cell': column.key, 'data-card': String(entry.index) });
+      fillChoices(input, choices, value, matchChoice(column.key, value));
+      input.classList.toggle('changed', value !== before);
+      input.addEventListener('change', () => record(entry, column.key, input.value, input));
+      return el('td', { class: `ct-${column.kind}${column.width ? ` ct-${column.width}` : ''}` }, [input]);
+    }
     if (column.kind === 'qty') {
       input = el('input', {
         type: 'number', min: '1', max: String(MAX_COPIES), step: '1', value,

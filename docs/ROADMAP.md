@@ -133,6 +133,10 @@ it.
 - **Deleted cards come back** (0.38.0) — a card deleted by mistake is listed
   until another project is opened, and restored to its place with everything
   it had. See [`CARDS.md`](CARDS.md#bringing-a-deleted-card-back).
+- **Choice fields** (0.39.0) — a field offers its words as a list (rarity,
+  type, colour) in Card Fields and the card table, so a condition comparing
+  them is never missed by a typo. See
+  [`TEMPLATES.md`](TEMPLATES.md#choice-fields).
 
 ## Next
 

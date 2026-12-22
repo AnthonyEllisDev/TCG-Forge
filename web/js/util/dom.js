@@ -72,6 +72,28 @@ export function setDisabled(node, disabled) {
 }
 
 /**
+ * Fill a list with a field's choices and show `value` in it. `chosen` is the
+ * choice the words match (or null). Words that match none are offered as
+ * they are, marked, so showing a card never changes its words. The options
+ * are only rebuilt when they would differ, so an open list is not redrawn
+ * under the pointer. `show` writes stray words for reading (icons as names).
+ */
+export function fillChoices(select, choices, value, chosen, show = (words) => words) {
+  if (!select) return;
+  const words = String(value ?? '');
+  const stray = chosen == null && words !== '' ? words : null;
+  const key = JSON.stringify([choices, stray]);
+  if (select.dataset.choices !== key) {
+    select.dataset.choices = key;
+    select.innerHTML = '';
+    select.append(el('option', { value: '', text: '(empty)' }));
+    for (const choice of choices) select.append(el('option', { value: choice, text: choice }));
+    if (stray !== null) select.append(el('option', { value: stray, text: `${show(stray)} (not in the list)` }));
+  }
+  select.value = chosen ?? words;
+}
+
+/**
  * Wrap a list's `draw` so it waits while the mouse is down in the list. A
  * press takes the focus from a text box, whose change can redraw the list
  * before the button comes up; the row pressed is then gone and the browser

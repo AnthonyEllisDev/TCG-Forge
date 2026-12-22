@@ -177,6 +177,7 @@ Fabric serialises its own properties. TCG Forge adds a small set, listed in
 | `tcgUppercase` | force uppercase on field updates |
 | `tcgClip` | clip this layer to the card rectangle |
 | `tcgCardClip` | marks the clipPath `tcgClip` installed, so it can be removed again |
+| `tcgChoices` | on a slot's text layer: the words Card Fields and the card table offer for that field, as a list of strings |
 | `tcgShowIf` | a slot name (`"cost"`, or `"!cost"` for the reverse): the layer is shown only while that slot is filled; `"rarity=rare"` (or `"!rarity=rare"`) compares the slot's words with a value instead |
 | `tcgNumbering` | a pattern (`"{n:3}/{total}"`): the text layer's text is written from the card's place in its set |
 | `tcgIconColors` | on a text layer: a colour per icon name (`{"gem": "#3fa0ff"}`, `"*"` for every other icon), applied as the text is drawn |
@@ -652,6 +653,23 @@ bin is not saved and not part of the canvas history; at most `MAX_DELETED`
 (30) are kept. A card's own gradient fill is kept in `overrides` as
 `effects.fillOf()` JSON and painted again with `paintFill()` after the size,
 since Fabric's live gradient object does not belong in a record.
+
+**A choice field is a list on the layer, and plain text on the card**
+(0.39.0). `tcgChoices` sits on the slot's text layer, so it is layout: saved
+with the canvas, carried by templates, the same on every card, and moved with
+the layer through a slot rename. `templates.parseChoices()` turns the
+Properties box into the list (trimmed, no blanks or repeats, at most
+`MAX_CHOICES` of `MAX_CHOICE_LENGTH` characters — limits applied where words
+are added, never on load); `choicesOf(slot)` reads the first text layer of the
+slot that has one, and `matchChoice(slot, words)` compares both sides as the
+layer draws them (`expandIcons`, capitals when `tcgUppercase`). The card
+record is untouched: Card Fields (`fieldsPanel.js`, shape `choice`) and the
+card table draw a `<select>` through `dom.fillChoices()`, which adds the card's
+words as an extra *(not in the list)* option when they match no choice, so
+showing a card never rewrites it. A pick goes through `setFieldText()` like
+typing. The Properties box keeps its text while typed in for the same layer
+(`choicesShownFor`), and the Value box of a value rule suggests the field's
+choices through `#pShowIfChoices`.
 
 **One dialog, and only its own close** (0.35.0). The `close` a dialog hands out
 does nothing once another dialog is up, and `confirmDialog()`/`promptDialog()`

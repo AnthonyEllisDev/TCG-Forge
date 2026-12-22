@@ -474,6 +474,9 @@
               </div>
               <label class="field"><span>Field slot (for templates)</span>
                 <input type="text" id="pSlot" class="search" placeholder="e.g. title, rules, cost" spellcheck="false"></label>
+              <label class="field"><span>Choices, one per line</span>
+                <textarea id="pChoices" rows="3" spellcheck="false" placeholder="Common&#10;Uncommon&#10;Rare" aria-describedby="pChoicesHint"></textarea></label>
+              <p class="hint" id="pChoicesHint">With a field slot, Card Fields offers these words as a list instead of a box. Leave empty for free typing.</p>
               <label class="field"><span>Card numbering</span>
                 <input type="text" id="pNumbering" class="search" placeholder="e.g. {n:3}/{total}" spellcheck="false" aria-describedby="pNumberingHint"></label>
               <p class="hint" id="pNumberingHint">{n} is the card's place in the set, {total} the set's size; {n:3} pads to three digits. Leave empty for plain text.</p>
@@ -532,7 +535,8 @@
               <label class="check"><input type="checkbox" id="pCardOnly"> Only on this card</label>
               <p class="hint" id="pCardOnlyHint">Move, resize, turn, fade or recolour this layer on the card on screen without changing the rest of the set.</p>
               <label class="field"><span>Show this layer</span><select id="pShowIf"></select></label>
-              <label class="field" id="pShowIfValueRow" hidden><span>Value</span><input type="text" id="pShowIfValue" placeholder="rare" autocomplete="off" spellcheck="false"></label>
+              <label class="field" id="pShowIfValueRow" hidden><span>Value</span><input type="text" id="pShowIfValue" placeholder="rare" autocomplete="off" spellcheck="false" list="pShowIfChoices"></label>
+              <datalist id="pShowIfChoices"></datalist>
               <p class="hint" id="pShowIfHint">Tie an ornament to a field: a cost gem that only appears when the card has a cost.</p>
               <div class="field-row">
                 <label class="field"><span>Print finish</span><select id="pFinish"></select></label>

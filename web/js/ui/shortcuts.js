@@ -50,8 +50,10 @@ export function initShortcuts() {
 
     // e.code: Alt turns C and V into other characters on a Mac. A text box
     // keeps them — Ctrl+Alt is AltGr on many keyboards, and types letters.
+    // A tick box or a list types nothing, so there they are the card's, the
+    // way Ctrl+Z is.
     if (mod && e.altKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
-      if (typing) return;
+      if (ownUndo) return;
       e.preventDefault();
       if (e.code === 'KeyC') copyLayerStyle();
       else pasteLayerStyle();

@@ -334,7 +334,8 @@ you did not touch keeps exactly what the card holds.
 
 Icons are written as `{name}`, as in a spreadsheet, and come back as the icon;
 `<b>` and `<i>` work as they do on the card. Pictures are listed by file name
-but not changed here: use Card Fields or **Pictures…** for those.
+but not changed here: use Card Fields or **Pictures…** for those. A field
+with [choices](TEMPLATES.md#choice-fields) is a list here too.
 
 Pressing a column's heading sorts the rows by it — once up, again down, a
 third time back to the set's order. Sorting changes the table only, never the

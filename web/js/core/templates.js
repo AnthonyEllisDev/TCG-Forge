@@ -329,6 +329,69 @@ export async function clearFieldImage(slot, { shown = false } = {}) {
   return true;
 }
 
+/* -------------------------------------------------------------- choices --- */
+
+/*
+ * A field whose words come from a short list — rarity, card type, colour.
+ * The list is layout (`tcgChoices` on the slot's text layer), so every card
+ * offers the same words; what a card holds is still plain text, and a value
+ * from a spreadsheet that is not on the list is kept and shown as such
+ * rather than thrown away.
+ */
+
+export const MAX_CHOICES = 100;
+export const MAX_CHOICE_LENGTH = 200;
+
+const isTextLayer = (obj) => obj?.type === 'textbox' || obj?.type === 'i-text' || obj?.type === 'text';
+
+/** The list a layer carries, as saved: strings only, never trimmed or cut. */
+function readChoices(obj) {
+  if (!Array.isArray(obj?.tcgChoices)) return [];
+  return obj.tcgChoices.filter((choice) => typeof choice === 'string' && choice);
+}
+
+/**
+ * Lines typed into Properties as a list: blank lines and repeats dropped,
+ * and the limits applied here, where words are added, never on load.
+ * `undefined` for no list, so nothing is saved.
+ */
+export function parseChoices(text) {
+  const out = [];
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const choice = line.trim().slice(0, MAX_CHOICE_LENGTH);
+    if (choice && !out.includes(choice)) out.push(choice);
+    if (out.length >= MAX_CHOICES) break;
+  }
+  return out.length ? out : undefined;
+}
+
+/** The words a field offers: the first of its text layers to have a list. */
+export function choicesOf(slot) {
+  for (const obj of editor.findBySlot(slot)) {
+    if (!isTextLayer(obj)) continue;
+    const choices = readChoices(obj);
+    if (choices.length) return choices;
+  }
+  return [];
+}
+
+/**
+ * Which choice a field's words are, or null. The layer holds what it draws —
+ * icons as their characters, capitals when it is set to UPPERCASE — and a
+ * record may hold `{gem}`, so both sides are drawn before they are compared.
+ */
+export function matchChoice(slot, value) {
+  const choices = choicesOf(slot);
+  if (!choices.length) return null;
+  const upper = editor.findBySlot(slot).some((obj) => isTextLayer(obj) && obj.tcgUppercase);
+  const drawn = (words) => {
+    const text = expandIcons(String(words ?? ''));
+    return upper ? text.toUpperCase() : text;
+  };
+  const wanted = drawn(value);
+  return choices.find((choice) => drawn(choice) === wanted) ?? null;
+}
+
 /* ---------------------------------------------------------- framing ----- */
 
 /** How far a picture may be zoomed into its window, as a multiple of cover. */

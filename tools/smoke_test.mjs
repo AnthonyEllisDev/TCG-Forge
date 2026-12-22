@@ -12190,6 +12190,227 @@ try {
     JSON.stringify(binOtherProject));
   await tableSetup();
 
+  /* ---- 0.39.0: choice fields, replace into a selection, style keys ---- */
+  // A picture replaced while the user picked up another layer: its window
+  // is in card pixels and its position in the selection's, and the picture
+  // landed half a card away.
+  await tableSetup();
+  await page.route('**/api/upload*', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await route.continue();
+  });
+  await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const image = await editor.addImage('/files/assets/backgrounds/abyss.svg', {});
+    image.set({ left: 60, top: 80, scaleX: 0.3, scaleY: 0.3 });
+    image.setCoords();
+    editor.select([image]);
+    window.__replaceImage = image;
+    window.__replaceBefore = image.getCenterPoint();
+  });
+  await page.waitForTimeout(200);
+  const [replaceChooser] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null),
+    page.click('[data-action="img-replace"]'),
+  ]);
+  await replaceChooser?.setFiles({
+    name: 'smoke-replace-in-selection.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#c03"/></svg>'),
+  });
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    editor.select([window.__replaceImage, editor.objects().find((o) => o.tcgSlot === 'title')]);
+  });
+  await page.waitForTimeout(2500);
+  await page.unroute('**/api/upload*');
+  const replacedInSelection = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const { api } = await import('/js/core/api.js');
+    editor.canvas.discardActiveObject();
+    const image = window.__replaceImage;
+    const after = image.getCenterPoint();
+    const asset = image.tcgAsset;
+    if (/smoke-replace-in-selection/.test(asset || '')) await api.trash(asset).catch(() => {});
+    editor.remove(image);
+    return { asset, moved: Math.round(Math.hypot(after.x - window.__replaceBefore.x, after.y - window.__replaceBefore.y)) };
+  });
+  check('a picture replaced while another layer joins the selection stays where it was',
+    /smoke-replace-in-selection/.test(replacedInSelection.asset || '') && replacedInSelection.moved <= 2,
+    JSON.stringify(replacedInSelection));
+
+  // Ctrl+Alt+V is the card's on a tick box or a list, as Ctrl+Z is; only a
+  // text box keeps it, for AltGr.
+  const styleKeyTargets = {};
+  await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const ls = await import('/js/core/layerStyle.js');
+    editor.insert('rect');
+    const from = editor.objects().at(-1);
+    from.set({ opacity: 0.3 });
+    editor.select([from]);
+    ls.copyStyle();
+    editor.insert('rect');
+    window.__styleTarget = editor.objects().at(-1);
+    editor.select([window.__styleTarget]);
+    window.__styleFrom = from;
+  });
+  await page.waitForTimeout(300);
+  for (const id of ['pFlipX', 'pBlend', 'pName']) {
+    await page.evaluate((which) => {
+      window.__styleTarget.set('opacity', 1);
+      document.getElementById(which).focus();
+    }, id);
+    await page.keyboard.press('Control+Alt+KeyV');
+    styleKeyTargets[id] = await page.evaluate(() => window.__styleTarget.opacity);
+  }
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    document.activeElement?.blur?.();
+    editor.remove(window.__styleTarget);
+    editor.remove(window.__styleFrom);
+  });
+  check('Ctrl+Alt+V pastes a style with the focus on a tick box or a list, but not in a text box',
+    styleKeyTargets.pFlipX === 0.3 && styleKeyTargets.pBlend === 0.3 && styleKeyTargets.pName === 1,
+    JSON.stringify(styleKeyTargets));
+  await tableSetup();
+
+  // Choices typed in Properties make the field a list in Card Fields; words
+  // not on the list are kept and marked; a pick is written to the card, the
+  // list is saved with the layout and offered on every card.
+  await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    t.setFieldText('type', 'Creature — Dragon');
+    editor.select(editor.objects().find((o) => o.tcgSlot === 'type'));
+  });
+  await page.waitForTimeout(200);
+  await page.click('#pChoices');
+  await page.keyboard.type('Instant\n  Sorcery \n\nInstant\nCreature');
+  await page.waitForTimeout(300);
+  const choiceTyped = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const list = document.querySelector('#ff_type');
+    return {
+      stored: editor.objects().find((o) => o.tcgSlot === 'type').tcgChoices,
+      box: document.querySelector('#pChoices').value,
+      tag: list?.tagName,
+      options: [...(list?.options || [])].map((o) => o.textContent),
+      shown: list?.value,
+      canvas: editor.objects().find((o) => o.tcgSlot === 'type').text,
+    };
+  });
+  await page.selectOption('#ff_type', 'Sorcery');
+  await page.waitForTimeout(300);
+  const choicePicked = await page.evaluate(async () => {
+    const { editor, state } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const p = await import('/js/core/project.js');
+    const canvas = editor.objects().find((o) => o.tcgSlot === 'type').text;
+    const dirty = state.dirty;
+    await c.switchCard(0);
+    await c.settled();
+    const other = { tag: document.querySelector('#ff_type')?.tagName, shown: document.querySelector('#ff_type')?.value };
+    await c.switchCard(1);
+    await c.settled();
+    const back = document.querySelector('#ff_type')?.value;
+    const saved = await p.serializeProject({ embed: false });
+    const layer = JSON.stringify(saved).match(/"tcgChoices":\[[^\]]*\]/)?.[0];
+    await p.applyProject(saved);
+    await c.settled();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return {
+      canvas, dirty, other, back, layer,
+      reloaded: editor.objects().find((o) => o.tcgSlot === 'type')?.tcgChoices,
+      reloadedTag: document.querySelector('#ff_type')?.tagName,
+    };
+  });
+  check('choices typed in Properties turn the field into a list, and words not on it are kept and marked',
+    JSON.stringify(choiceTyped.stored) === '["Instant","Sorcery","Creature"]'
+      && choiceTyped.box === 'Instant\n  Sorcery \n\nInstant\nCreature'
+      && choiceTyped.tag === 'SELECT' && choiceTyped.canvas === 'Creature — Dragon' && choiceTyped.shown === choiceTyped.canvas
+      && JSON.stringify(choiceTyped.options) === JSON.stringify(['(empty)', 'Instant', 'Sorcery', 'Creature', `${choiceTyped.canvas} (not in the list)`]),
+    JSON.stringify(choiceTyped));
+  check('a choice picked in Card Fields is the card\'s words, and the list is saved with the layout for every card',
+    choicePicked.canvas === 'Sorcery' && choicePicked.dirty && choicePicked.other.tag === 'SELECT'
+      && choicePicked.back === 'Sorcery' && choicePicked.layer === '"tcgChoices":["Instant","Sorcery","Creature"]'
+      && JSON.stringify(choicePicked.reloaded) === '["Instant","Sorcery","Creature"]' && choicePicked.reloadedTag === 'SELECT',
+    JSON.stringify(choicePicked));
+
+  // The layer draws icons and, when set to, capitals; the record may hold
+  // `{gem}`. Both are the same choice, not words off the list.
+  const choiceDrawn = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    const layer = editor.objects().find((o) => o.tcgSlot === 'type');
+    layer.set({ tcgChoices: ['Rare {gem}', 'Common'], tcgUppercase: true });
+    t.setFieldText('type', 'Rare {gem}');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const list = document.querySelector('#ff_type');
+    const result = {
+      text: layer.text, match: t.matchChoice('type', layer.text),
+      shown: list?.value, stray: [...(list?.options || [])].some((o) => /not in the list/.test(o.textContent)),
+    };
+    layer.set({ tcgUppercase: false });
+    return result;
+  });
+  check('a choice drawn in capitals with its icon still reads as that choice',
+    choiceDrawn.text !== 'Rare {gem}' && choiceDrawn.match === 'Rare {gem}' && choiceDrawn.shown === 'Rare {gem}' && !choiceDrawn.stray,
+    JSON.stringify(choiceDrawn));
+
+  // The table offers the same list, and Apply writes the pick to that card.
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    editor.objects().find((o) => o.tcgSlot === 'type').set({ tcgChoices: ['Instant', 'Sorcery', 'Creature'] });
+    editor.touch();
+  });
+  await page.waitForTimeout(300);
+  await tableOpen();
+  const tableChoiceTag = await page.$eval('#cardTable [data-card="0"][data-cell="type"]', (n) => n.tagName).catch(() => null);
+  await page.selectOption('#cardTable [data-card="0"][data-cell="type"]', 'Instant').catch(() => {});
+  await page.focus('#cardTable [data-card="0"][data-cell="type"]').catch(() => {});
+  await page.keyboard.press('Control+Enter');
+  await page.waitForTimeout(400);
+  await tableFoot('Close');
+  const tableChoice = await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    c.syncActive();
+    return c.cardList().map((card) => card.values.type);
+  });
+  check('the card table offers a field\'s choices as a list, and Apply writes the pick',
+    tableChoiceTag === 'SELECT' && tableChoice[0] === 'Instant' && tableChoice[1] !== 'Instant',
+    JSON.stringify({ tableChoiceTag, tableChoice }));
+
+  // The Choices box follows the selection even while it has the focus (a
+  // canvas click moves the selection before the box blurs); the value box
+  // of a rule on the field suggests its choices.
+  const choicesFollow = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const type = editor.objects().find((o) => o.tcgSlot === 'type');
+    const title = editor.objects().find((o) => o.tcgSlot === 'title');
+    const gem = editor.objects().find((o) => o.tcgName === 'Cost gem');
+    editor.select(type);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    document.querySelector('#pChoices').focus();
+    editor.select(title);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const box = document.querySelector('#pChoices').value;
+    const titleChoices = title.tcgChoices;
+    gem.set('tcgShowIf', 'type=Instant');
+    editor.select(gem);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const suggested = [...document.querySelectorAll('#pShowIfChoices option')].map((o) => o.value);
+    gem.set('tcgShowIf', undefined);
+    gem.set('visible', true);
+    document.activeElement?.blur?.();
+    return { box, titleChoices, suggested };
+  });
+  check('the Choices box shows the newly selected layer\'s list, and a rule\'s value box suggests the field\'s choices',
+    choicesFollow.box === '' && choicesFollow.titleChoices === undefined
+      && JSON.stringify(choicesFollow.suggested) === '["Instant","Sorcery","Creature"]',
+    JSON.stringify(choicesFollow));
+  await tableSetup();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

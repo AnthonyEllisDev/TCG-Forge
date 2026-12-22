@@ -5,18 +5,20 @@
  * typing into labelled boxes instead of hunting for text layers on canvas.
  */
 
-import { $, el, on, setDisabled } from '../util/dom.js';
+import { $, el, fillChoices, on, setDisabled } from '../util/dom.js';
 import { bus, EVT } from '../util/bus.js';
 import { assets } from '../core/assets.js';
 import { editor } from '../core/editor.js';
 import { history } from '../core/history.js';
 import { state } from '../core/state.js';
 import {
+  choicesOf,
   clearFieldImage,
   collectFields,
   fieldValue,
   frameFieldImage,
   isPlacedArt,
+  matchChoice,
   MAX_ZOOM,
   MIN_ZOOM,
   readFraming,
@@ -37,6 +39,7 @@ import {
   settled,
 } from '../core/cards.js';
 import { labelOf } from '../core/objects.js';
+import { collapseIcons } from '../core/icons.js';
 import { toast } from './dialogs.js';
 import { expandTyped } from './iconPalette.js';
 
@@ -158,6 +161,7 @@ function currentFields() {
  */
 function shapeOf(field) {
   if (field.type === 'image') return 'image';
+  if (choicesOf(field.id).length) return 'choice';
   const node = document.getElementById(`ff_${field.id}`);
   if (node && node === document.activeElement) return node.matches('textarea') ? 'multiline' : 'text';
   return field.type === 'multiline' || fieldValue(field.id).includes('\n') ? 'multiline' : 'text';
@@ -167,7 +171,7 @@ function shapeOf(field) {
 function signatureOf(fields) {
   // Only a template's own placeholder: one read off the canvas is the words.
   const described = new Map((state.project.fields || []).map((f) => [f.id, f.placeholder || '']));
-  return JSON.stringify(fields.map((f) => [f.id, shapeOf(f), f.label || '', described.get(f.id) || '']));
+  return JSON.stringify(fields.map((f) => [f.id, shapeOf(f), f.label || '', described.get(f.id) || '', choicesOf(f.id)]));
 }
 
 function render(force) {
@@ -232,6 +236,16 @@ function render(force) {
       item.append(row);
       item.append(framingRow(field));
       item.append(el('div', { class: 'hint', id: `ffh_${field.id}`, text: artHint(current) }));
+    } else if (shapes.get(field.id) === 'choice') {
+      const select = el('select', { id: `ff_${field.id}` });
+      showChoice(select, field.id);
+      on(select, 'change', () => {
+        // A list has no beforeinput to refuse, so a pick made while the next
+        // card is being drawn is put back once it is there.
+        if (heldBySwitch(field.id)) return;
+        setFieldText(field.id, select.value);
+      });
+      item.append(select);
     } else if (shapes.get(field.id) === 'multiline') {
       const area = el('textarea', {
         id: `ff_${field.id}`, rows: '3', placeholder: field.placeholder || '', dataset: { iconTarget: '' },
@@ -305,8 +319,15 @@ function resyncAfterSwitch(slot) {
     // Looked up now: the form may have been built again meanwhile, when the
     // art slot stood empty between one card's picture and the next.
     const node = document.getElementById(`ff_${slot}`);
-    if (node) node.value = fieldValue(slot);
+    if (node?.matches('select')) showChoice(node, slot);
+    else if (node) node.value = fieldValue(slot);
   });
+}
+
+/** Show a field's words in its list, whether or not they are one of its choices. */
+function showChoice(select, slot) {
+  const value = fieldValue(slot);
+  fillChoices(select, choicesOf(slot), value, matchChoice(slot, value), collapseIcons);
 }
 
 /*
@@ -385,6 +406,10 @@ function syncValues(fields, { force = false } = {}) {
     }
     const node = document.getElementById(`ff_${field.id}`);
     if (!node || (!force && node === document.activeElement)) continue;
+    if (node.matches('select')) {
+      showChoice(node, field.id);
+      continue;
+    }
     const value = fieldValue(field.id);
     if (node.value !== value) node.value = value;
   }

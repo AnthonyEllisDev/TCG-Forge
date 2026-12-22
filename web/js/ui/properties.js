@@ -12,7 +12,7 @@ import { history } from '../core/history.js';
 import { assets } from '../core/assets.js';
 import { labelOf } from '../core/objects.js';
 import { cleanArc, textHeightOf } from '../core/arc.js';
-import { collectFields, setCardClip } from '../core/templates.js';
+import { choicesOf, collectFields, parseChoices, setCardClip } from '../core/templates.js';
 import {
   activeIndex,
   beginSlotRename,
@@ -459,6 +459,7 @@ function refuseMidSwitch(id, held) {
 function bindText() {
   refuseMidSwitch('pText', (obj) => !!obj?.tcgSlot);
   refuseMidSwitch('pSlot', () => true);
+  refuseMidSwitch('pChoices', () => true);
   bindInput('pText', (n, e) => {
     expandTyped(n, e);
     apply((o) => {
@@ -569,6 +570,16 @@ function bindText() {
   // cards as they are then.
   on(el('pSlot'), 'blur', () => { slotRename = null; });
 
+  // Kept as each key is typed, like the slot; Card Fields redraws its list
+  // from the layer, so a blank line typed on the way to the next word is
+  // dropped there and stays in this box.
+  bindInput('pChoices', (n) => {
+    apply((o) => {
+      if (isText(o)) o.set('tcgChoices', parseChoices(n.value));
+    }, { render: false });
+    choicesShownFor = selection()[0] || null;
+  });
+
   bindInput('pNumbering', (n) => {
     apply((o) => {
       if (isText(o)) o.set('tcgNumbering', n.value.trim() || undefined);
@@ -607,6 +618,28 @@ function syncNumberingLocks(obj) {
   el('pText').disabled = numbered && !slotted;
   el('pSlot').disabled = numbered && !slotted;
   el('pNumbering').disabled = slotted;
+  // A list belongs to a field; without a slot there is nothing to offer it in.
+  el('pChoices').disabled = !slotted;
+}
+
+/** The layer whose list the Choices box last showed. */
+let choicesShownFor = null;
+
+/**
+ * Show a layer's choices, one per line. Not while the box is being typed in
+ * for this same layer (the blank line just typed would vanish under the
+ * caret) — but a canvas click moves the selection before the box blurs, and
+ * then it must show the new layer's list, or the next key writes the old
+ * one onto it.
+ */
+function syncChoices(obj) {
+  const box = el('pChoices');
+  if (!box) return;
+  if (document.activeElement !== box || choicesShownFor !== obj) {
+    const lines = Array.isArray(obj.tcgChoices) ? obj.tcgChoices.join('\n') : '';
+    if (box.value !== lines) box.value = lines;
+  }
+  choicesShownFor = obj;
 }
 
 function toggleText(prop, onValue, offValue, buttonId) {
@@ -745,6 +778,13 @@ async function replaceImage(picked, file, card) {
   const target = picked.canvas ? picked : editor.objects().find((o) => o.tcgId && o.tcgId === picked.tcgId && o.type === 'image');
   if (!target || cardList()[activeIndex()]?.id !== card) {
     throw new Error('the card changed before the picture arrived');
+  }
+  // A layer picked up into a selection during the upload has its position
+  // in the selection's plane, while the footprint below is in card pixels;
+  // fitting across the two threw the picture half a card away. Let go of
+  // the selection so the picture sits on the card again first.
+  if (target.group && editor.canvas.getActiveObject() === target.group) {
+    editor.canvas.discardActiveObject();
   }
   // Art that did not come in through a slot has no window of its own; the
   // room it takes on the card now is the window. Keeping the old scale
@@ -1006,6 +1046,7 @@ export function sync() {
       el('pFitMin').disabled = !obj.tcgAutoFit;
       syncArc(obj);
       setVal('pSlot', obj.tcgSlot || '');
+      syncChoices(obj);
       setVal('pNumbering', obj.tcgNumbering || '');
       syncNumberingLocks(obj);
     }
@@ -1142,6 +1183,17 @@ function syncShowIf(obj) {
     valueBox.value = asksValue ? rule.value : '';
   }
   valueShownFor = obj;
+  // The words the compared field offers, as suggestions: a rule spelt as the
+  // list spells it is one that matches.
+  const suggestions = el('pShowIfChoices');
+  if (suggestions) {
+    const offered = asksValue ? choicesOf(rule.slot) : [];
+    suggestions.replaceChildren(...offered.map((choice) => {
+      const option = document.createElement('option');
+      option.value = choice;
+      return option;
+    }));
+  }
 
   // Visibility is the condition's to decide, so a Visible box that the next
   // keystroke would overrule is not offered.
