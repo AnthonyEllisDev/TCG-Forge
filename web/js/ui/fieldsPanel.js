@@ -14,13 +14,13 @@ import { state } from '../core/state.js';
 import {
   choicesOf,
   clearFieldImage,
-  collectFields,
   fieldValue,
   frameFieldImage,
   isPlacedArt,
   matchChoice,
   MAX_ZOOM,
   MIN_ZOOM,
+  projectFields,
   readFraming,
   setFieldImage,
   setFieldText,
@@ -144,15 +144,7 @@ function syncOverflow() {
     : '';
 }
 
-function currentFields() {
-  const fromTemplate = state.project.fields || [];
-  const fromCanvas = collectFields();
-  const merged = new Map();
-  for (const f of fromTemplate) merged.set(f.id, f);
-  for (const f of fromCanvas) if (!merged.has(f.id)) merged.set(f.id, f);
-  // drop fields whose layer no longer exists
-  return Array.from(merged.values()).filter((f) => editor.findBySlot(f.id).length);
-}
+const currentFields = () => projectFields();
 
 /**
  * Which control a field gets. A one-line box drops line breaks, so words that

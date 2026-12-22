@@ -40,7 +40,7 @@ from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
 APP_NAME = "TCG Forge"
-APP_VERSION = "0.39.0"
+APP_VERSION = "0.40.0"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(ROOT, "web")
@@ -118,9 +118,26 @@ def safe_join(rel: str) -> str:
 
 def is_workspace_frame(full: str) -> bool:
     """Whether `full` is one of the folders every workspace has, or the bin."""
-    rel = rel_path(full)
-    frame = {d.replace(os.sep, "/") for d in WORKSPACE_DIRS} | {"assets", ".trash"}
-    return rel in frame or rel.startswith(".trash/")
+    # Names are compared as the disk compares them: on Windows and macOS
+    # "Exports" is the exports folder, and binning it took every export.
+    def same(path):
+        return os.path.normcase(path).replace("\\", "/")
+    rel = same(rel_path(full))
+    names = list(WORKSPACE_DIRS) + ["assets", ".trash"]
+    if rel in {same(d) for d in names} or rel.startswith(same(".trash") + "/"):
+        return True
+    # A spelling the disk also takes (a trailing dot, a short name) is caught
+    # by asking whether it is the same folder.
+    if not os.path.lexists(full):
+        return False
+    for name in names:
+        folder = os.path.join(WORKSPACE, name)
+        try:
+            if os.path.samefile(full, folder):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def rel_path(full: str) -> str:

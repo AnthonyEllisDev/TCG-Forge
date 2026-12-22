@@ -261,6 +261,7 @@ export async function setFieldImage(slot, url, { assetPath = null, shown = false
     img.set({
       tcgShowIf: current.tcgShowIf || before?.tcgShowIf,
       tcgFinish: current.tcgFinish || before?.tcgFinish,
+      tcgNoPrint: current.tcgNoPrint || before?.tcgNoPrint,
     });
   }
   // After the look: an outline is part of the size that is fitted.
@@ -313,6 +314,7 @@ export async function clearFieldImage(slot, { shown = false } = {}) {
   else layer.set('tcgArtLook', look || undefined);
   if (target.tcgShowIf) layer.set('tcgShowIf', target.tcgShowIf);
   if (target.tcgFinish) layer.set('tcgFinish', target.tcgFinish);
+  if (target.tcgNoPrint) layer.set('tcgNoPrint', target.tcgNoPrint);
 
   const canvas = editor.canvas;
   const replace = () => {
@@ -578,6 +580,7 @@ function placeholderFor(target) {
   if (json.tcgShowIf) json.visible = true;
   delete json.tcgShowIf;
   delete json.tcgFinish;
+  delete json.tcgNoPrint;
   delete json.tcgArtLook;
   return json;
 }
@@ -594,7 +597,9 @@ export function buildTemplate({ name, description = '', author = '', tags = [] }
   // with that card.
   const canvas = toLayoutJSON(editor.toJSON());
   relinkImages(canvas);
-  const fields = collectFields();
+  // The fields as the project declares them — labels, kinds, order — or a
+  // saved template would forget what the one it came from said.
+  const fields = projectFields();
   return {
     format: TEMPLATE_FORMAT,
     version: 1,
@@ -622,6 +627,18 @@ export function collectFields() {
     });
   }
   return Array.from(seen.values());
+}
+
+/**
+ * The fields of the layout on screen: those the project declares, in its
+ * order, then any slot it does not, as collectFields() reads them; a field
+ * whose layer has gone is left out.
+ */
+export function projectFields() {
+  const merged = new Map();
+  for (const f of state.project.fields || []) if (!merged.has(f.id)) merged.set(f.id, f);
+  for (const f of collectFields()) if (!merged.has(f.id)) merged.set(f.id, f);
+  return Array.from(merged.values()).filter((f) => editor.findBySlot(f.id).length);
 }
 
 /** Where a template of this name is saved. */

@@ -137,6 +137,10 @@ it.
   type, colour) in Card Fields and the card table, so a condition comparing
   them is never missed by a typo. See
   [`TEMPLATES.md`](TEMPLATES.md#choice-fields).
+- **Layers that are not printed** (0.40.0) — a print shop's template overlay,
+  a sketch or a note kept on the card while you work and left out of every
+  export and sheet. See
+  [`LAYOUT.md`](LAYOUT.md#layers-that-are-not-printed).
 
 ## Next
 

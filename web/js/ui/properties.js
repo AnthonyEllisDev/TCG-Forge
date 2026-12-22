@@ -849,6 +849,7 @@ function bindMeta() {
   // resync wrote the new layer's name over the typing and `change` never came.
   bindInput('pName', (n) => apply((o) => o.set('tcgName', n.value.trim() || undefined), { render: false }));
   bindInput('pVisible', (n) => apply((o) => o.set('visible', n.checked)), 'change');
+  bindInput('pNoPrint', (n) => apply((o) => o.set('tcgNoPrint', n.checked || undefined), { render: false }), 'change');
   el('pFinish')?.replaceChildren(
     new Option('None', ''),
     ...FINISHES.map((finish) => new Option(finishLabel(finish), finish))
@@ -1087,6 +1088,7 @@ export function sync() {
     syncCardOnly(obj, multi);
     setChecked('pLocked', obj.selectable === false);
     setVal('pFinish', cleanFinish(obj.tcgFinish) || '');
+    setChecked('pNoPrint', !!obj.tcgNoPrint);
   } finally {
     syncing = false;
   }

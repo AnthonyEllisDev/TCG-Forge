@@ -12411,6 +12411,310 @@ try {
     JSON.stringify(choicesFollow));
   await tableSetup();
 
+  /* ---- 0.40.0: the bin and New, template fields, layers not printed ---- */
+  // A restore, an added card or a delete waiting on a slow picture: a New
+  // pressed meanwhile waited on the same settle and ran between the card
+  // going into the list and the switch that shows it. The card went nowhere,
+  // the bin lost it, and the blank project came up unsaved.
+  await tableSetup();
+  const binRaces = await page.evaluate(async () => {
+    const { state } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const p = await import('/js/core/project.js');
+    const slow = () => c.placeArt(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    const out = {};
+    try {
+      await c.removeCard(1);
+      const id = c.deletedCards()[0]?.id;
+      let placing = slow();
+      const restoring = c.restoreCard(id);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      let fresh = p.newProject({});
+      await placing; out.restored = await restoring; await fresh;
+      while (!c.isSettled()) await c.settled();
+      out.restoreDirty = state.dirty;
+      out.restoreCards = c.cardList().length;
+
+      await p.newProject({});
+      placing = slow();
+      const adding = c.addCard();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      fresh = p.newProject({});
+      await placing; await adding; await fresh;
+      while (!c.isSettled()) await c.settled();
+      out.addDirty = state.dirty;
+      out.addCards = c.cardList().length;
+
+      await c.addCard();
+      state.setDirty(false);
+      placing = slow();
+      const removing = c.removeCard(1);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      fresh = p.newProject({});
+      await placing; out.removed = await removing; await fresh;
+      while (!c.isSettled()) await c.settled();
+      out.removeDirty = state.dirty;
+      out.removeBin = c.deletedCards().length;
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  });
+  check('a card restored, added or deleted while New waits stays in its own project, and New starts clean',
+    !binRaces.error && binRaces.restoreDirty === false && binRaces.restoreCards === 1
+      && binRaces.addDirty === false && binRaces.addCards === 1
+      && binRaces.removeDirty === false && binRaces.removeBin === 0,
+    JSON.stringify(binRaces));
+  await tableSetup();
+
+  // Save as template rebuilt every field from the canvas: the labels became
+  // the slot names, the order the stacking order, the rules box a one-line
+  // field, and the card's words its placeholders.
+  const savedFields = await page.evaluate(async () => {
+    try {
+      const t = await import('/js/core/templates.js');
+      t.setFieldText('rules', 'Draw a card.');
+      const declared = window.TCGForge.state.project.fields.map((f) => `${f.id}:${f.label}:${f.type}`);
+      const built = t.buildTemplate({ name: 'Smoke Fields' });
+      return {
+        declared,
+        saved: built.fields.map((f) => `${f.id}:${f.label}:${f.type}`),
+        placeholders: built.fields.map((f) => f.placeholder || '').join(''),
+      };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('a layout saved as a template keeps its fields\' labels, kinds and order',
+    !savedFields.error && savedFields.declared.length > 4
+      && JSON.stringify(savedFields.saved) === JSON.stringify(savedFields.declared)
+      && savedFields.saved.includes('rules:Rules text:multiline')
+      && !/Draw a card|Ember|ash hound/.test(savedFields.placeholders),
+    JSON.stringify(savedFields));
+
+  // A slot renamed in Properties lost its field's label and place: the
+  // declared entry still named the old slot.
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    editor.select(editor.objects().find((o) => o.tcgSlot === 'type'));
+  });
+  await page.waitForTimeout(200);
+  const renameLabelBefore = await page.evaluate(() =>
+    [...document.querySelectorAll('#fieldForm [id^="ff_"]')].map((n) => n.id).join(' '));
+  await page.click('#pSlot', { clickCount: 3 });
+  await page.keyboard.type('kind');
+  await page.waitForTimeout(500);
+  const renamedField = await page.evaluate(() => {
+    const ids = [...document.querySelectorAll('#fieldForm [id^="ff_"]')].map((n) => n.id).join(' ');
+    const label = document.querySelector('label[for="ff_kind"]')?.textContent;
+    return { ids, label };
+  });
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(600);
+  const renameUndone = await page.evaluate(() => ({
+    ids: [...document.querySelectorAll('#fieldForm [id^="ff_"]')].map((n) => n.id).join(' '),
+    label: document.querySelector('label[for="ff_type"]')?.textContent,
+  }));
+  check('a slot renamed in Properties keeps its field\'s label and place, and an undo brings back the old name\'s',
+    renamedField.ids === renameLabelBefore.replace('ff_type', 'ff_kind') && /^Type line/.test(renamedField.label || '')
+      && renameUndone.ids === renameLabelBefore && /^Type line/.test(renameUndone.label || ''),
+    JSON.stringify({ renameLabelBefore, renamedField, renameUndone }));
+  await tableSetup();
+
+  // On Windows and macOS "Exports" is the exports folder, and the guard
+  // that keeps a workspace folder out of the bin compared names exactly.
+  const frameCase = await new Promise((resolve) => {
+    const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+    const root = path.join(path.dirname(new URL(import.meta.url).pathname), '..');
+    const code = [
+      'import ntpath, os, sys',
+      'sys.path.insert(0, sys.argv[1])',
+      'import launch',
+      'launch.WORKSPACE = os.path.join(os.sep, "ws")',
+      'os.path.normcase = lambda p: ntpath.normcase(p).replace("\\\\", "/")',
+      'f = launch.is_workspace_frame',
+      'print([f(os.path.join(launch.WORKSPACE, n)) for n in ("exports", "Exports", "ASSETS/Art", ".Trash/x", "exports/a.png")])',
+    ].join('\n');
+    import('node:child_process').then(({ spawn }) => {
+      const child = spawn(python, ['-c', code, root]);
+      let text = '';
+      child.stdout.on('data', (d) => { text += d; });
+      child.stderr.on('data', (d) => { text += d; });
+      child.on('close', () => resolve(text.trim()));
+      child.on('error', (err) => resolve(err.message));
+    });
+  });
+  check('on a disk that ignores case, a workspace folder spelt differently is still refused by the bin',
+    frameCase === '[True, True, True, True, False]', frameCase);
+
+  // A layer marked Not printed is drawn on screen and left out of every
+  // picture of the card: an export, a strip tile, a batch row.
+  const pixelAt = (url, x, y) => page.evaluate(async ({ url, x, y }) => {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width; canvas.height = img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    return [...ctx.getImageData(Math.round(x * img.width), Math.round(y * img.height), 1, 1).data].slice(0, 3);
+  }, { url, x, y });
+  const isRed = (rgb) => !!rgb && rgb[0] > 200 && rgb[1] < 40 && rgb[2] < 40;
+  await page.evaluate(() => {
+    const { editor, state } = window.TCGForge;
+    editor.insert('rect');
+    const rect = editor.objects().at(-1);
+    rect.set({ left: state.card.width * 0.3, top: state.card.height * 0.3, width: state.card.width * 0.4,
+      height: state.card.height * 0.4, scaleX: 1, scaleY: 1, fill: '#ff0000', stroke: null, strokeWidth: 0,
+      tcgName: 'Smoke overlay' });
+    rect.setCoords();
+    editor.select([rect]);
+    window.__noPrint = rect;
+  });
+  await page.waitForTimeout(300);
+  await page.click('#pNoPrint');
+  await page.waitForTimeout(600);
+  const noPrintShown = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const rect = window.__noPrint;
+    const row = [...document.querySelectorAll('#layerList .layer-row, #layerList [data-id]')]
+      .find((r) => /Smoke overlay/.test(r.textContent));
+    const ctx = editor.canvas.lowerCanvasEl.getContext('2d');
+    const p = rect.getCenterPoint();
+    const vpt = editor.canvas.viewportTransform;
+    const ratio = editor.canvas.getRetinaScaling();
+    const screen = [...ctx.getImageData(Math.round((p.x * vpt[0] + vpt[4]) * ratio), Math.round((p.y * vpt[3] + vpt[5]) * ratio), 1, 1).data].slice(0, 3);
+    return { flag: rect.tcgNoPrint, badge: !!row?.querySelector('.layer-noprint'), screen };
+  });
+  const noPrintExport = await page.evaluate(() => window.TCGForge.editor.toDataURL({ multiplier: 1 }));
+  const noPrintThumb = await page.evaluate(() => window.TCGForge.editor.thumbnail(96));
+  const noPrintAfter = await page.evaluate(() => ({
+    visible: window.__noPrint.visible,
+    onCanvas: window.TCGForge.editor.objects().includes(window.__noPrint),
+  }));
+  const noPrintPixels = {
+    screen: noPrintShown.screen,
+    exported: await pixelAt(noPrintExport, 0.5, 0.5),
+    tile: await pixelAt(noPrintThumb, 0.5, 0.5),
+  };
+  check('a layer marked Not printed is drawn on screen and badged, and left out of an export and the strip tile',
+    noPrintShown.flag === true && noPrintShown.badge && isRed(noPrintPixels.screen)
+      && !isRed(noPrintPixels.exported) && !isRed(noPrintPixels.tile)
+      && noPrintAfter.visible === true && noPrintAfter.onCanvas,
+    JSON.stringify({ ...noPrintShown, ...noPrintPixels, ...noPrintAfter }));
+
+  // Every card, a group made with one, a card switch, a save and reopen,
+  // and an undo all keep the mark; the words on one never count as too long.
+  const noPrintSet = await page.evaluate(async () => {
+    const { editor, state } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const p = await import('/js/core/project.js');
+    const { api } = await import('/js/core/api.js');
+    const out = {};
+    try {
+      const rows = await c.renderCards({ multiplier: 1 });
+      out.rows = rows.length;
+      out.rowsUrls = rows;
+      await c.switchCard(0);
+      out.afterSwitch = !!editor.objects().find((o) => o.tcgName === 'Smoke overlay')?.tcgNoPrint;
+      const saved = await p.saveProject({ name: 'smoke-not-printed' });
+      await p.openProjectPath(saved.path);
+      const reopened = editor.objects().find((o) => o.tcgName === 'Smoke overlay');
+      out.reopened = !!reopened?.tcgNoPrint;
+      await api.trash(saved.path).catch(() => {});
+
+      editor.insert('rect');
+      const plain = editor.objects().at(-1);
+      plain.set({ left: 10, top: 10, width: 60, height: 60, scaleX: 1, scaleY: 1, fill: '#0000ff', strokeWidth: 0 });
+      plain.setCoords();
+      editor.select([reopened, plain]);
+      editor.toggleGroup();
+      const group = editor.objects().at(-1);
+      out.grouped = group.type;
+      out.groupUrl = editor.toDataURL({ multiplier: 1 });
+      editor.select([group]);
+      editor.toggleGroup();
+      const back = editor.objects().find((o) => o.tcgName === 'Smoke overlay');
+      out.ungroupedFlag = !!back?.tcgNoPrint;
+
+      const text = new (editor.objects().find((o) => o.tcgSlot === 'rules').constructor)(
+        'Words words words words words words words words words words words words words words words.',
+        { left: 20, top: 20, width: 80, fontSize: 30, tcgAutoFit: true, tcgFitHeight: 20, tcgFitSize: 30, tcgFitMin: 30, tcgNoPrint: true });
+      editor.canvas.add(text);
+      editor.autoFitText(text);
+      out.overflowing = editor.overflowing().includes(text);
+      text.set('tcgNoPrint', undefined);
+      out.overflowingPrinted = editor.overflowing().includes(text);
+      editor.canvas.remove(text);
+      editor.canvas.remove(editor.objects().find((o) => o.fill === '#0000ff'));
+      editor.touch();
+      editor.select([back]);
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  });
+  const noPrintRowPixels = [];
+  for (const url of noPrintSet.rowsUrls || []) noPrintRowPixels.push(await pixelAt(url, 0.5, 0.5));
+  const noPrintGroupPixel = noPrintSet.groupUrl ? await pixelAt(noPrintSet.groupUrl, 0.5, 0.5) : null;
+  delete noPrintSet.rowsUrls;
+  delete noPrintSet.groupUrl;
+  check('a Not printed layer is left out of every card, inside a group too, and keeps its mark through a switch, a save and an ungroup',
+    !noPrintSet.error && noPrintSet.rows === 3 && noPrintRowPixels.every((rgb) => !isRed(rgb))
+      && noPrintSet.afterSwitch && noPrintSet.reopened && noPrintSet.grouped === 'group'
+      && noPrintGroupPixel && !isRed(noPrintGroupPixel) && noPrintSet.ungroupedFlag
+      && noPrintSet.overflowing === false && noPrintSet.overflowingPrinted === true,
+    JSON.stringify({ ...noPrintSet, noPrintRowPixels, noPrintGroupPixel }));
+
+  // Unticking it in Properties prints it again; an undo puts the mark back.
+  await page.waitForTimeout(400);
+  await page.click('#pNoPrint');
+  await page.waitForTimeout(600);
+  const noPrintOff = await page.evaluate(() => {
+    const rect = window.TCGForge.editor.objects().find((o) => o.tcgName === 'Smoke overlay');
+    return { flag: rect?.tcgNoPrint, url: window.TCGForge.editor.toDataURL({ multiplier: 1 }) };
+  });
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(600);
+  const noPrintUndone = await page.evaluate(() => {
+    const rect = window.TCGForge.editor.objects().find((o) => o.tcgName === 'Smoke overlay');
+    window.TCGForge.editor.select([rect]);
+    return { flag: rect?.tcgNoPrint };
+  });
+  await page.waitForTimeout(300);
+  const noPrintBox = await page.evaluate(() => document.querySelector('#pNoPrint').checked);
+  const noPrintOffPixel = await pixelAt(noPrintOff.url, 0.5, 0.5);
+  check('unticking Not printed prints the layer again, and an undo marks it again',
+    !noPrintOff.flag && isRed(noPrintOffPixel) && noPrintUndone.flag === true && noPrintBox === true,
+    JSON.stringify({ off: noPrintOff.flag, noPrintOffPixel, undone: noPrintUndone.flag, noPrintBox }));
+
+  // An art box marked Not printed hands the mark to the picture placed in
+  // it, and gets it back when the picture is cleared.
+  await tableSetup();
+  const noPrintArt = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    const out = {};
+    try {
+      editor.findBySlot('art')[0].set('tcgNoPrint', true);
+      await t.setFieldImage('art', '/files/assets/backgrounds/ember.svg');
+      out.placed = !!editor.findBySlot('art')[0]?.tcgNoPrint;
+      out.placedImage = editor.findBySlot('art')[0]?.type;
+      t.clearFieldImage('art');
+      out.cleared = !!editor.findBySlot('art')[0]?.tcgNoPrint;
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  });
+  check('an art box marked Not printed passes the mark to its picture and keeps it when cleared',
+    !noPrintArt.error && noPrintArt.placed && noPrintArt.placedImage === 'image' && noPrintArt.cleared,
+    JSON.stringify(noPrintArt));
+  await page.screenshot({ path: 'smoke-not-printed.png' });
+  await tableSetup();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

@@ -315,6 +315,7 @@ export function beginSlotRename(obj) {
       framing: card.framing ? { ...card.framing } : undefined,
     })),
     unresolved: { ...unresolved },
+    fields: !from || shared ? null : (state.project.fields || []).slice(),
     conditions: !from || shared
       ? []
       : editor.objects()
@@ -356,6 +357,15 @@ export function renameSlot(rename, to) {
     else delete card.framing;
   });
   unresolved = moved(rename.unresolved);
+  // The field keeps its label, kind and place under the new name. The old
+  // entry stays beside it, as the old key does on the cards, so an undo of
+  // the rename finds it again.
+  if (rename.fields) {
+    const list = rename.fields.filter((f) => !carry || f.id !== name);
+    const at = list.findIndex((f) => f.id === from);
+    if (carry && at >= 0) list.splice(at, 0, { ...list[at], id: name });
+    state.project.fields = list;
+  }
   // A name a condition would read back as something else ("a=b", "!a") is
   // not written into one; the condition keeps the old name.
   const readable = !!name && name !== from && !name.includes('=') && !name.startsWith('!');
@@ -831,6 +841,16 @@ export async function switchCard(index) {
   // Art still loading belongs to the card it was placed on, so it lands there
   // first; this also keeps two switches from running into each other.
   while (!isSettled()) await settled();
+  return switchNow(index);
+}
+
+/*
+ * The switch itself, for callers that have already waited and changed the
+ * list. Nothing here awaits before `switching` is set, so a New or an Open
+ * waiting on the same settle cannot replace the project between their change
+ * and the switch that shows it.
+ */
+async function switchNow(index) {
   const cards = cardList();
   if (index === state.project.activeCard || index < 0 || index >= cards.length) return [];
   syncActive();
@@ -901,10 +921,12 @@ export async function addCard({ copy = false } = {}) {
   if (copy && source.framing) card.framing = JSON.parse(JSON.stringify(source.framing));
   if (copy && notesOf(source)) card.notes = notesOf(source);
   cards.splice(at, 0, card);
+  // Marked before the switch: once it lets go, a New or an Open waiting behind
+  // it may already have replaced the project this card went into.
+  state.setDirty(true);
   // The copy is the card the list now points at, so leave the pointer where it
   // was and let the switch do the work.
-  await switchCard(at);
-  state.setDirty(true);
+  await switchNow(at);
   return at;
 }
 
@@ -916,7 +938,11 @@ export async function removeCard(index = state.project.activeCard) {
   const cards = cardList();
   if (cards.length <= 1 || index < 0 || index >= cards.length) return false;
   if (index === state.project.activeCard) {
+    const opened = state.project.opened;
     await switchCard(index === cards.length - 1 ? index - 1 : index + 1);
+    // A New or an Open may have run as the switch let go; this card is not
+    // in that project, and must not land in its bin.
+    if (state.project.opened !== opened || index === state.project.activeCard) return false;
   }
   const [card] = cards.splice(index, 1);
   keepDeleted(card, index);
@@ -975,9 +1001,8 @@ export async function restoreCard(id) {
   cards.splice(at, 0, card);
   // The pointer still has to name the card on screen when the switch saves it.
   if (at <= state.project.activeCard) state.project.activeCard += 1;
-  await switchCard(at);
   state.setDirty(true);
-  bus.emit(EVT.CARDS, cards);
+  await switchNow(at);
   return at;
 }
 

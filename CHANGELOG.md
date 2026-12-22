@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.40.0 — layers that are not printed
+
+- **A layer can stay on screen and out of print.** Tick *Properties → Layer →
+  Not printed* and the layer is drawn while you work but left out of every
+  export, batch run, print sheet, card page, tabletop sheet, finish mask and
+  strip tile. Put a print shop's card template on top, cut line and safe area
+  and all, and line up every card against it without hiding it before each
+  export. The Layers panel marks such a layer *not printed*. See
+  [`docs/LAYOUT.md`](docs/LAYOUT.md#layers-that-are-not-printed).
+
+### Fixed
+
+- **A card restored, added or deleted just before *New* or *Open*** could go
+  missing from the bin and leave the new project marked unsaved, while the
+  toast said the card was back.
+- **Save as template forgot the fields' labels, kinds and order.** The rules
+  and flavour boxes came back as one-line fields named after their slots, in
+  stacking order, with the card's words as hints. The template now keeps the
+  fields as the project declares them.
+- **A slot renamed in Properties lost its field's label and place** in Card
+  Fields; it now keeps both, and an undo of the rename gets them back.
+- **On Windows and macOS a workspace folder spelt with other capitals**
+  (`Exports`) could be sent to the bin whole.
+
 ## 0.39.0 — choice fields
 
 - **A field can be a list.** Type a field's words into *Properties →

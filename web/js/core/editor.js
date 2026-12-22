@@ -1139,7 +1139,8 @@ class Editor {
    */
   overflowing() {
     if (!this.canvas) return [];
-    return this.objects().filter((obj) => obj.visible !== false && textOverflows(obj));
+    // A layer that is never printed cannot run off a printed card.
+    return this.objects().filter((obj) => obj.visible !== false && !obj.tcgNoPrint && textOverflows(obj));
   }
 
   /** Turn `{name}` tokens in a text layer into icons. True if it changed. */
@@ -1447,6 +1448,7 @@ class Editor {
    */
   thumbnail(width = 96) {
     this.exporting = true;
+    const shown = this.hideUnprinted();
     try {
       return this.canvas.toDataURL({
         format: 'jpeg',
@@ -1455,8 +1457,36 @@ class Editor {
         enableRetinaScaling: false,
       });
     } finally {
+      shown();
       this.exporting = false;
     }
+  }
+
+  /**
+   * Hide the layers marked *Not printed* (`tcgNoPrint`) — group members too,
+   * since a group can be made of them — for one synchronous render, and
+   * return what puts them back. Every picture of a card goes through
+   * toDataURL() or thumbnail(), so this is the one place they are left out.
+   */
+  hideUnprinted() {
+    const hidden = [];
+    const walk = (list) => {
+      for (const obj of list) {
+        if (obj.tcgNoPrint && obj.visible !== false) {
+          obj.visible = false;
+          hidden.push(obj);
+          if (obj.group) obj.group.dirty = true;
+        }
+        if (Array.isArray(obj._objects)) walk(obj._objects);
+      }
+    };
+    walk(this.canvas.getObjects());
+    return () => {
+      for (const obj of hidden) {
+        obj.visible = true;
+        if (obj.group) obj.group.dirty = true;
+      }
+    };
   }
 
   /**
@@ -1470,6 +1500,7 @@ class Editor {
     const previousClip = canvas.clipPath;
     this.exporting = true;
     canvas.discardActiveObject();
+    const shown = this.hideUnprinted();
     try {
       if (transparent) canvas.backgroundColor = '';
       if (squareCorners) canvas.clipPath = null;
@@ -1491,6 +1522,7 @@ class Editor {
       // A render that throws must not leave the guide suppressor latched on,
       // or the safe zone and smart guides stay invisible for the rest of the
       // session — and the transparent background must not stick either.
+      shown();
       canvas.backgroundColor = previousBg;
       canvas.clipPath = previousClip;
       this.exporting = false;

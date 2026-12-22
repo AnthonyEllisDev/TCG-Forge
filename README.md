@@ -52,8 +52,10 @@ width or height, and distribute them — a row of cost pips, a column of stat
 icons — with equal gaps or a gap you type, measured from the key. Rulers and
 guides you pull from them line things up across a whole set, and are saved
 with the layout. Copy one layer's style — fill, outline, shadow, font — and
-paste it onto others (see [`docs/LAYOUT.md`](docs/LAYOUT.md)). Nothing about the
-layout is hard-coded to a particular game.
+paste it onto others. Mark a layer *Not printed* and it stays on screen while
+you work — a print shop's template overlay, a sketch to trace — and out of
+every export and sheet (see [`docs/LAYOUT.md`](docs/LAYOUT.md)). Nothing about
+the layout is hard-coded to a particular game.
 
 **Your own art.** Drop frames, backgrounds, icons, textures and fonts into the
 workspace folders and they appear in the Asset Library with thumbnails. Click to
@@ -111,8 +113,8 @@ flame, a blue drop — set once on the layer for the whole set. See
 with optional transparency, saved straight into `workspace/exports`. Add a
 print shop's **bleed** in millimetres and the card's own edges are mirrored out
 to make it, so a card designed at its finished size goes to the printer as it
-is. Safe-zone and bleed guides, and your own guides, are on-screen only and
-never appear in the export.
+is. Safe-zone and bleed guides, your own guides and layers marked *Not
+printed* are on-screen only and never appear in the export.
 
 **Foil and spot gloss.** Mark a frame, a title or a set symbol **Foil** or
 **Spot gloss** in Properties, and exporting writes the black-and-white mask
@@ -244,7 +246,7 @@ template…**. Your slots become that template's form fields.
 | --- | --- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the app is put together, module by module |
 | [`docs/TEMPLATES.md`](docs/TEMPLATES.md) | Template and project file format, slot system |
-| [`docs/LAYOUT.md`](docs/LAYOUT.md) | Aligning, matching sizes and distributing layers; rulers and guides |
+| [`docs/LAYOUT.md`](docs/LAYOUT.md) | Aligning, matching sizes and distributing layers; rulers and guides; layers that are not printed |
 | [`docs/CARDS.md`](docs/CARDS.md) | Multi-card projects: one layout, a list of cards |
 | [`docs/BATCH.md`](docs/BATCH.md) | Generating a whole set from a spreadsheet |
 | [`docs/PRINT.md`](docs/PRINT.md) | Laying cards out on a printable page |

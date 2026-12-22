@@ -59,6 +59,7 @@ export const CUSTOM_PROPS = [
   'tcgPlaceholder',
   'tcgArtLook',
   'tcgFinish',
+  'tcgNoPrint',
   'tcgChoices',
   'tcgBase',
   '_baseWidth',
@@ -391,6 +392,7 @@ export async function standInForMissingArt(canvasJSON) {
       } else if (look) placeholder.tcgArtLook = look;
       if (obj.tcgShowIf) placeholder.tcgShowIf = obj.tcgShowIf;
       if (obj.tcgFinish) placeholder.tcgFinish = obj.tcgFinish;
+      if (obj.tcgNoPrint) placeholder.tcgNoPrint = obj.tcgNoPrint;
       objects[index] = placeholder;
       missing[obj.tcgSlot] = obj.tcgAsset || obj.src;
     })

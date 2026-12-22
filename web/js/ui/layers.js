@@ -49,7 +49,7 @@ function rowsKey(objects) {
   return objects
     .map((obj) => [kindOf(obj), labelOf(obj), obj.tcgSlot || '', obj.tcgShowIf || '',
       obj.tcgNumbering || '', obj.visible === false, obj.selectable === false, !!obj.tcgBase,
-      obj.tcgFinish || ''].join('\u0001'))
+      obj.tcgFinish || '', !!obj.tcgNoPrint].join('\u0001'))
     .join('\u0002');
 }
 
@@ -131,6 +131,13 @@ function render({ force = false } = {}) {
         class: 'layer-slot layer-finish',
         text: finishLabel(finish).toLowerCase(),
         title: `${finishLabel(finish)} — exported as a mask beside the card`,
+      }));
+    }
+    if (obj.tcgNoPrint) {
+      row.append(el('span', {
+        class: 'layer-slot layer-noprint',
+        text: 'not printed',
+        title: 'Shown while you work; left out of every export, print and tabletop sheet',
       }));
     }
     const rule = parseShowIf(obj.tcgShowIf);

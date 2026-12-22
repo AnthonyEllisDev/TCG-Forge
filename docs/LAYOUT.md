@@ -117,8 +117,8 @@ V**). Each layer takes as much of the style as it has room for:
 | Adjustments (brightness, contrast…) | — | — | from a picture | — |
 
 What makes a layer *that* layer never travels: where it sits, its size and
-turn, its words, its slot, condition, numbering, print finish, auto-fit box and
-arc — and a text's size, because each text box on a card is sized for its own
+turn, its words, its slot, condition, numbering, print finish, *Not printed*
+mark, auto-fit box and arc — and a text's size, because each text box on a card is sized for its own
 words (set it in *Typography*). A gradient is laid across the box it lands on,
 so a fade that ran edge to edge on a wide title still does on a narrow badge.
 
@@ -127,6 +127,26 @@ change or be deleted. One paste is one undo step. Pasted onto a picture in an
 art slot, the style stays with the slot on every card, as any change made in
 Properties does. In a text box **Ctrl + Alt** is left alone, because on many
 keyboards it types letters.
+
+## Layers that are not printed
+
+Tick *Properties → Layer → Not printed* and the layer stays on the card while
+you work but is left out of every picture made of it: an export, *Every card*,
+a batch run, print sheets, card pages, tabletop sheets, finish masks, the card
+strip's tiles and every preview. It is marked *not printed* in the Layers
+panel.
+
+Print shops hand out a template for each card size — a picture with the cut
+line, the bleed and the safe area drawn on it — and say to hide it before
+exporting. Put that picture on the card, mark it *Not printed* and leave it
+there: it lines every card up and never reaches the printer. The same goes for
+a sketch to trace over, or a note to yourself on the card.
+
+The mark is part of the layout, the same on every card, saved with the project
+and with a template, and undone like any other change. It works inside a group,
+and on an art box: the picture placed in it is not printed either. Words in a
+layer that is not printed are never reported as too long to fit. Untick it to
+print the layer again.
 
 ## Rulers and guides
 

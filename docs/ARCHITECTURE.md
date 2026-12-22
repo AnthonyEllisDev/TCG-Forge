@@ -183,6 +183,7 @@ Fabric serialises its own properties. TCG Forge adds a small set, listed in
 | `tcgIconColors` | on a text layer: a colour per icon name (`{"gem": "#3fa0ff"}`, `"*"` for every other icon), applied as the text is drawn |
 | `tcgArc` | on a text box: degrees of circle its width spans (positive arches, negative smiles); the curve is made from it, never saved |
 | `tcgFinish` | a print finish, `"foil"` or `"gloss"`: the layer is drawn into that finish's mask when cards are exported |
+| `tcgNoPrint` | `true`: the layer is drawn while editing and left out of every picture of the card |
 | `tcgPlaceholder` | on art placed in a slot: the serialised layer it replaced, so the slot can be emptied again |
 | `tcgArtLook` | on the box a slot shows while a card has no art: how the layout styles the art itself, for the next picture placed there |
 | `tcgBase` | on a layer the card on screen has changed for itself: the layout's own values for what it changed. In undo snapshots only — saved files never carry it |
@@ -670,6 +671,16 @@ showing a card never rewrites it. A pick goes through `setFieldText()` like
 typing. The Properties box keeps its text while typed in for the same layer
 (`choicesShownFor`), and the Value box of a value rule suggests the field's
 choices through `#pShowIfChoices`.
+
+**A layer that is not printed is hidden for one render** (0.40.0). Every
+picture of a card — export, batch row, print and tabletop sheets, card pages,
+finish masks, previews, strip tiles — is drawn by `editor.toDataURL()` or
+`editor.thumbnail()`, and both call `editor.hideUnprinted()` first: it sets
+`visible = false` on each layer with `tcgNoPrint` (group members too, marking
+the group dirty) and returns what puts them back, which the render's `finally`
+calls. It is synchronous, so no history step, recovery copy or panel sees the
+change. On an art slot the mark moves between box and picture as `tcgShowIf`
+and `tcgFinish` do. `overflowing()` skips such layers.
 
 **One dialog, and only its own close** (0.35.0). The `close` a dialog hands out
 does nothing once another dialog is up, and `confirmDialog()`/`promptDialog()`
