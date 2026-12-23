@@ -649,7 +649,11 @@ template load let them go without being told. `restoreCard(id)` waits like
 `addCard()`, refuses during a run, puts the record back at `min(index,
 length)` under its own id (a fresh one if a card has taken it), moves the
 active pointer along when the card goes in before it — the switch saves the
-card on screen into the record the pointer names — then switches to it. The
+card on screen into the record the pointer names — then switches to it.
+`removeCard(index)` reads the card's id at once and, after the same wait,
+finds it again by that id (0.41.0): a restore or an add that ran first may
+have moved it along the list, and the strip's Delete looks its card up by id
+after the confirm for the same reason. The
 bin is not saved and not part of the canvas history; at most `MAX_DELETED`
 (30) are kept. A card's own gradient fill is kept in `overrides` as
 `effects.fillOf()` JSON and painted again with `paintFill()` after the size,
@@ -680,7 +684,21 @@ finish masks, previews, strip tiles — is drawn by `editor.toDataURL()` or
 the group dirty) and returns what puts them back, which the render's `finally`
 calls. It is synchronous, so no history step, recovery copy or panel sees the
 change. On an art slot the mark moves between box and picture as `tcgShowIf`
-and `tcgFinish` do. `overflowing()` skips such layers.
+and `tcgFinish` do. `overflowing()` skips such layers, and so do
+`finishesShown()` and `hasFinishLayers()` (0.41.0): a finish on a layer that is
+never printed would only make a blank mask.
+
+**A picture's resolution is read, not stored** (0.41.0).
+`editor.printResolution(obj)` answers for an image layer: `ppi` = the card's
+dpi ÷ the larger of the layer's `getObjectScaling()` axes (its group's and a
+selection's scale included, the zoom not), `floor` = 200 ppi, or two-thirds
+of the dpi on a card under 300 dpi, `soft` = below it; an SVG source answers `vector: true` and is never soft.
+`editor.softPictures()` walks the shown, printed layers and group members
+like `overflowing()` and returns `{obj, ppi}` for the soft ones. Consumers:
+Card Fields' `#cardSoft` notice (redrawn with the form, which a dpi change
+reaches through `setCard()`'s `touch()`) and its *Select*; Properties →
+Image's `#pImagePpi` line; `runBatch()`'s `soft` list beside `overflow`,
+which the export toast and the batch log report.
 
 **One dialog, and only its own close** (0.35.0). The `close` a dialog hands out
 does nothing once another dialog is up, and `confirmDialog()`/`promptDialog()`

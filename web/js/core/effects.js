@@ -358,10 +358,17 @@ export function cropToBox(img, box) {
 export function fitImage(img, box, mode = 'contain') {
   const w = img.width;
   const h = img.height;
-  const scale =
-    mode === 'cover'
-      ? Math.max(box.width / w, box.height / h)
-      : Math.min(box.width / w, box.height / h);
+  let scale;
+  if (mode === 'cover') {
+    scale = Math.max(box.width / w, box.height / h);
+  } else {
+    // An outline is drawn half outside the picture, so "inside" has to leave
+    // room for it: scaled with the picture, or added after when uniform.
+    const line = img.stroke && img.strokeWidth > 0 ? img.strokeWidth : 0;
+    scale = img.strokeUniform
+      ? Math.min(Math.max(box.width - line, 1) / w, Math.max(box.height - line, 1) / h)
+      : Math.min(box.width / (w + line), box.height / (h + line));
+  }
   img.set({ scaleX: scale, scaleY: scale });
   // Placed by its centre: `left`/`top` are a turned or flipped picture's
   // corner, so working them out as if it were upright put the picture half

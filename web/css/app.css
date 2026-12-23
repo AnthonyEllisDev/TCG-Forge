@@ -484,7 +484,8 @@
 }
 .card-own[hidden] { display: none; }
 .card-missing,
-.card-overflow {
+.card-overflow,
+.card-soft {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -497,7 +498,8 @@
   font-size: var(--fs-xs);
 }
 .card-missing[hidden],
-.card-overflow[hidden] { display: none; }
+.card-overflow[hidden],
+.card-soft[hidden] { display: none; }
 
 /* Notes about the card, apart from the fields that are drawn on it. */
 .card-notes {

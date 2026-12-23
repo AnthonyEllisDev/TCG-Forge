@@ -531,12 +531,13 @@ async function start(options) {
       mapping,
       options,
       shouldCancel: () => cancelRequested,
-      onProgress: ({ status, name, error, overflow }) => {
+      onProgress: ({ status, name, error, overflow, soft }) => {
         if (status === 'done') {
           done += 1;
           setProgress(done, table.rows.length);
           if (overflow?.length) logLine(`! ${name} — text too long to fit: ${overflow.join(', ')}`, 'warn');
-          else logLine(`✓ ${name}`);
+          if (soft?.length) logLine(`! ${name} — will print soft: ${soft.join(', ')}`, 'warn');
+          if (!overflow?.length && !soft?.length) logLine(`✓ ${name}`);
         } else if (status === 'failed') {
           done += 1;
           setProgress(done, table.rows.length);
@@ -556,11 +557,12 @@ async function start(options) {
         (result.masks.length ? ` · ${result.masks.length} finish mask${result.masks.length === 1 ? '' : 's'}` : '') +
         (result.failed.length ? ` · ${result.failed.length} failed` : '') +
         (result.overflow.length ? ` · ${result.overflow.length} with text too long to fit (marked in the log)` : '') +
+        (result.soft.length ? ` · ${result.soft.length} with pictures that will print soft (marked in the log)` : '') +
         (cancelRequested ? ' · cancelled' : ''),
-      result.failed.length || result.overflow.length ? 'warn' : ''
+      result.failed.length || result.overflow.length || result.soft.length ? 'warn' : ''
     );
     toast(`Batch complete: ${result.rendered.length} of ${table.rows.length} cards from ${sourceName}.`,
-      result.failed.length || result.overflow.length ? 'warn' : 'ok', 5000);
+      result.failed.length || result.overflow.length || result.soft.length ? 'warn' : 'ok', 5000);
   } catch (err) {
     setStatus(`Batch failed: ${err.message}`, 'warn');
     toast(`Batch failed: ${err.message}`, 'err');

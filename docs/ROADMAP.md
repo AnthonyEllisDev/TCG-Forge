@@ -141,6 +141,10 @@ it.
   a sketch or a note kept on the card while you work and left out of every
   export and sheet. See
   [`LAYOUT.md`](LAYOUT.md#layers-that-are-not-printed).
+- **Pictures that will print soft** (0.41.0) — a picture stretched past its
+  own pixels is named in Card Fields, Properties and every-card exports with
+  the ppi it will print at. See
+  [`PRINT.md`](PRINT.md#pictures-that-will-print-soft).
 
 ## Next
 

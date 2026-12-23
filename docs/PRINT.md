@@ -74,6 +74,31 @@ follows automatically — there is nothing to configure twice.
 If the card does not fit the page at all, the dialog says so instead of
 producing a sheet with one card on it.
 
+### Pictures that will print soft
+
+The dpi is also what decides how finely a picture prints. A picture has only
+the pixels it came with; stretch a 400 × 300 px picture over a 640 px wide art
+window and each of its pixels covers more than one of the card's, so it
+prints at fewer pixels per inch (ppi) than the card. On screen nothing shows
+this — the canvas is drawn at the zoom, not at print size.
+
+Card Fields names every picture on the card on screen that will print below
+**200 ppi** — the floor most print shops and page-layout preflight checks use
+for colour pictures — with the ppi it will print at (on a card drawn at under
+300 dpi the floor is two-thirds of the card's own dpi, since nothing on it can
+be finer than the card), and **Select** picks the first. Select any picture
+and **Properties → Image** says how finely it prints, and says it again as it
+is resized. **Export → Every card** ends with the cards that have such a
+picture, by their number in the strip, and a batch run marks the rows in its
+log.
+
+To fix one, make the picture smaller on the card, or use a bigger file of
+it. Pictures drawn from SVG have no pixels to run out of and are never
+reported; nor are hidden layers or layers marked *Not printed*. Changing the
+card's dpi in Card Setup changes the answer at once: a picture that is soft
+on a 750 × 1050 px card at 300 dpi may be fine on a 1500 × 2100 px card at
+600 dpi, where every inch holds twice the pixels.
+
 ### Bleed
 
 If your card art runs off the edge of the card — a full-bleed illustration, a

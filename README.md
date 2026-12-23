@@ -54,7 +54,10 @@ guides you pull from them line things up across a whole set, and are saved
 with the layout. Copy one layer's style — fill, outline, shadow, font — and
 paste it onto others. Mark a layer *Not printed* and it stays on screen while
 you work — a print shop's template overlay, a sketch to trace — and out of
-every export and sheet (see [`docs/LAYOUT.md`](docs/LAYOUT.md)). Nothing about
+every export and sheet (see [`docs/LAYOUT.md`](docs/LAYOUT.md)). A picture
+stretched past its own pixels is named before it prints soft, with how many
+pixels per inch it will print at (see
+[`docs/PRINT.md`](docs/PRINT.md#pictures-that-will-print-soft)). Nothing about
 the layout is hard-coded to a particular game.
 
 **Your own art.** Drop frames, backgrounds, icons, textures and fonts into the

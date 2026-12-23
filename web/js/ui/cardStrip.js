@@ -218,6 +218,7 @@ async function runAction(action) {
       await saveSheet();
     } else if (action === 'delete') {
       if (cardList().length <= 1) return;
+      const { id } = cardList()[index];
       const label = cardLabel(cardList()[index], index);
       const go = await confirmDialog({
         title: 'Delete this card?',
@@ -232,7 +233,10 @@ async function runAction(action) {
       busy = true;
       try {
         if (filter.trim() && next >= 0) await switchCard(next);
-        if (await removeCard(index)) toast(`Deleted “${label}”. Deleted… in the strip brings it back.`, 'info', 4200);
+        // The dialog and the switch both waited; the card is named by its id,
+        // since a restore meanwhile may have moved it along the list.
+        const at = cardList().findIndex((c) => c.id === id);
+        if (at >= 0 && await removeCard(at)) toast(`Deleted “${label}”. Deleted… in the strip brings it back.`, 'info', 4200);
       } finally {
         busy = false;
       }

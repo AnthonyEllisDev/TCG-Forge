@@ -412,9 +412,9 @@ async function exportEveryCard(options) {
       (result.masks.length ? `, ${describeMasks(result.masks.length)} beside them` : '') +
       (result.setListPath ? `, set list page ${result.setListPath}` : '') +
       (options.setList && !result.setListPath ? ' · the set list page could not be written' : '') + failed +
-      describeOverflow(result.overflow),
-    result.failed.length || result.overflow.length || (options.setList && !result.setListPath) ? 'warn' : 'ok',
-    result.overflow.length ? 9000 : 5200
+      describeOverflow(result.overflow) + describeSoft(result.soft),
+    result.failed.length || result.overflow.length || result.soft.length || (options.setList && !result.setListPath) ? 'warn' : 'ok',
+    result.overflow.length || result.soft.length ? 9000 : 5200
   );
 }
 
@@ -427,10 +427,19 @@ function describeMasks(count) {
  * which is where they are found and fixed.
  */
 function describeOverflow(overflow = []) {
-  if (!overflow.length) return '';
-  const shown = overflow.slice(0, 6).map(({ index }) => `#${index + 1}`).join(', ');
-  const more = overflow.length > 6 ? ` and ${overflow.length - 6} more` : '';
-  return ` · text too long to fit on ${overflow.length === 1 ? 'card' : 'cards'} ${shown}${more}`;
+  return describeCards(overflow, 'text too long to fit on');
+}
+
+/** The cards with a picture that will print soft, the same way. */
+function describeSoft(soft = []) {
+  return describeCards(soft, 'pictures will print soft on');
+}
+
+function describeCards(list, what) {
+  if (!list.length) return '';
+  const shown = list.slice(0, 6).map(({ index }) => `#${index + 1}`).join(', ');
+  const more = list.length > 6 ? ` and ${list.length - 6} more` : '';
+  return ` · ${what} ${list.length === 1 ? 'card' : 'cards'} ${shown}${more}`;
 }
 
 /* -------------------------------------------------------------- insert -- */

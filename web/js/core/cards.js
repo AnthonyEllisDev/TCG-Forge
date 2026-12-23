@@ -935,14 +935,27 @@ export async function addCard({ copy = false } = {}) {
  * is kept in this session's bin (restoreCard).
  */
 export async function removeCard(index = state.project.activeCard) {
+  const asked = cardList();
+  if (asked.length <= 1 || index < 0 || index >= asked.length) return false;
+  // The index names the card as the list stood when asked. A restore or an
+  // add waiting ahead of this one may insert before it, so it is found again
+  // by its id once the wait is over — never removed by a stale position.
+  const { id } = asked[index];
+  const opened = state.project.opened;
+  const where = () => cardList().findIndex((c) => c.id === id);
+  await history.settled();
+  while (!isSettled()) await settled();
+  // A New or an Open may have run meanwhile; this card is not in that
+  // project, and must not land in its bin.
+  if (state.project.opened !== opened) return false;
   const cards = cardList();
-  if (cards.length <= 1 || index < 0 || index >= cards.length) return false;
+  index = where();
+  if (cards.length <= 1 || index < 0) return false;
   if (index === state.project.activeCard) {
-    const opened = state.project.opened;
-    await switchCard(index === cards.length - 1 ? index - 1 : index + 1);
-    // A New or an Open may have run as the switch let go; this card is not
-    // in that project, and must not land in its bin.
-    if (state.project.opened !== opened || index === state.project.activeCard) return false;
+    await switchNow(index === cards.length - 1 ? index - 1 : index + 1);
+    if (state.project.opened !== opened) return false;
+    index = where();
+    if (index < 0 || index === state.project.activeCard) return false;
   }
   const [card] = cards.splice(index, 1);
   keepDeleted(card, index);

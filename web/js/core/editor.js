@@ -1143,6 +1143,49 @@ class Editor {
     return this.objects().filter((obj) => obj.visible !== false && !obj.tcgNoPrint && textOverflows(obj));
   }
 
+  /**
+   * How finely a picture layer will print: its own pixels per inch of card,
+   * once the card's dpi says how big an inch is and the layer's scale (its
+   * group's and a selection's too) says how far those pixels were stretched.
+   * `null` for anything that is not a picture. An SVG is drawn afresh at
+   * every size, so it has no resolution to run out of (`vector`, `ppi`
+   * null). `soft` is below SHARP_PPI, the floor print shops and page-layout
+   * preflight use for colour pictures — or, on a card drawn at under 300
+   * dpi, below SOFT_SHARE of its dpi, since no picture on it can be finer
+   * than the card itself.
+   */
+  printResolution(obj) {
+    if (!obj || obj.type !== 'image') return null;
+    const dpi = state.card.dpi || 300;
+    const floor = Math.min(SHARP_PPI, Math.round(dpi * SOFT_SHARE));
+    if (isVectorPicture(obj)) return { vector: true, ppi: null, dpi, floor, soft: false };
+    const scaling = obj.getObjectScaling();
+    const stretch = Math.max(Math.abs(scaling.x), Math.abs(scaling.y));
+    if (!(stretch > 0)) return null;
+    const ppi = Math.round(dpi / stretch);
+    return { vector: false, ppi, dpi, floor, soft: ppi < floor };
+  }
+
+  /**
+   * The shown, printed pictures that will print soft — `{obj, ppi}` in
+   * stacking order, group members included (a frame is often a group).
+   * Read from the canvas as it stands, like overflowing().
+   */
+  softPictures() {
+    if (!this.canvas) return [];
+    const found = [];
+    const walk = (list) => {
+      for (const obj of list) {
+        if (obj.visible === false || obj.tcgNoPrint) continue;
+        if (Array.isArray(obj._objects)) walk(obj._objects);
+        const res = this.printResolution(obj);
+        if (res?.soft) found.push({ obj, ppi: res.ppi });
+      }
+    };
+    walk(this.objects());
+    return found;
+  }
+
   /** Turn `{name}` tokens in a text layer into icons. True if it changed. */
   expandIconsIn(obj) {
     if (!obj || !isTextObject(obj) || typeof obj.text !== 'string') return false;
@@ -1532,13 +1575,14 @@ class Editor {
 
   /** Whether any layer, shown or not, carries a print finish. */
   hasFinishLayers() {
-    return this.objects().some((obj) => cleanFinish(obj.tcgFinish));
+    // A layer that is never printed never makes a mask, shown or not.
+    return this.objects().some((obj) => !obj.tcgNoPrint && cleanFinish(obj.tcgFinish));
   }
 
   /** The print finishes the shown layers carry, in FINISHES order. */
   finishesShown() {
     const found = new Set(this.objects()
-      .filter((obj) => obj.visible !== false && cleanFinish(obj.tcgFinish))
+      .filter((obj) => obj.visible !== false && !obj.tcgNoPrint && cleanFinish(obj.tcgFinish))
       .map((obj) => obj.tcgFinish));
     return FINISHES.filter((finish) => found.has(finish));
   }
@@ -1671,6 +1715,18 @@ function fitFloor(obj) {
   const max = obj?.tcgFitSize || obj?.fontSize || DEFAULT_FIT_MIN;
   const min = Number(obj?.tcgFitMin);
   return Math.min(max, Number.isFinite(min) && min >= 1 ? min : DEFAULT_FIT_MIN);
+}
+
+/** Pixels per inch below which a picture prints visibly soft. */
+const SHARP_PPI = 200;
+/** The same as a share of a card's own dpi, for cards drawn below 300 dpi. */
+const SOFT_SHARE = 2 / 3;
+
+/** Whether a picture layer was drawn from an SVG, which has no pixels to run out of. */
+function isVectorPicture(obj) {
+  const el = obj._originalElement || obj.getElement?.();
+  const src = String(el?.currentSrc || el?.src || obj.getSrc?.() || obj.tcgAsset || '');
+  return /^data:image\/svg\+xml/i.test(src) || /\.svgz?(?:[?#].*)?$/i.test(src);
 }
 
 /**

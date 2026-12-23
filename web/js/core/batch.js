@@ -367,8 +367,9 @@ export async function renderRow(row, mapping, {
 }
 
 /**
- * Render every row. Returns `{ rendered, failed, overflow }` — `overflow`
- * lists the rows whose text did not fit, by index, name and layer; the canvas
+ * Render every row. Returns `{ rendered, failed, overflow, soft }` —
+ * `overflow` lists the rows whose text did not fit and `soft` those with a
+ * picture that will print soft, by index, name and layer; the canvas
  * is always restored to the layout it started from, even if a row throws.
  */
 export async function runBatch({
@@ -423,6 +424,8 @@ export async function runBatch({
   // Rows whose words ran out of their box at the smallest size allowed: the
   // card is still drawn, but nobody should print it without looking.
   const overflow = [];
+  // Rows with a picture stretched past the pixels it has (editor.softPictures).
+  const soft = [];
   // A card wanted four times is rendered once and counted four times; the
   // count travels to the print sheet in a deck list rather than as four
   // identical files with four different numbers in their names.
@@ -457,6 +460,8 @@ export async function runBatch({
         if (prepare) await prepare(row, index);
         const crowded = editor.overflowing().map(labelOf);
         if (crowded.length) overflow.push({ index, name, layers: crowded });
+        const blurred = editor.softPictures().map(({ obj, ppi }) => `${labelOf(obj)} (${ppi} ppi)`);
+        if (blurred.length) soft.push({ index, name, layers: blurred });
         await nextFrame();
 
         const dataURL = await renderCard({ multiplier, format, transparent, bleedMm, squareCorners });
@@ -492,7 +497,7 @@ export async function runBatch({
           projectFiles.written.add(path);
         }
 
-        onProgress({ index, total: rows.length, name, status: 'done', overflow: crowded });
+        onProgress({ index, total: rows.length, name, status: 'done', overflow: crowded, soft: blurred });
       } catch (err) {
         failed.push({ index, name, error: err.message });
         onProgress({ index, total: rows.length, name, status: 'failed', error: err.message });
@@ -533,7 +538,7 @@ export async function runBatch({
     }
   }
 
-  return { rendered, failed, overflow, masks, total: rows.length, deck, deckPath, folder: folderName };
+  return { rendered, failed, overflow, soft, masks, total: rows.length, deck, deckPath, folder: folderName };
 }
 
 /* A project file a run writes says so, and a later run may write over it.

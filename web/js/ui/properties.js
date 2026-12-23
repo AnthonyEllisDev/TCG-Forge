@@ -1066,6 +1066,7 @@ export function sync() {
       setText('cropHVal', `${crop.h}%`);
       setText('panXVal', `${crop.x}%`);
       setText('panYVal', `${crop.y}%`);
+      syncResolution(obj);
 
       const fx = filterValues(obj);
       setVal('fxBright', fx.brightness);
@@ -1125,6 +1126,24 @@ function syncLayerValues() {
   setChecked('pVisible', obj.visible !== false);
   setChecked('pLocked', obj.selectable === false);
   if (document.activeElement !== el('pName')) setVal('pName', labelOf(obj));
+  if (obj.type === 'image' && selection().length === 1) syncResolution(obj);
+}
+
+/**
+ * How finely the picture will print, read again after every resize: on
+ * screen a stretched picture looks as sharp as the zoom allows, so this is
+ * the only place its real resolution is seen before it is printed.
+ */
+function syncResolution(obj) {
+  const line = el('pImagePpi');
+  if (!line) return;
+  const res = editor.printResolution(obj);
+  line.hidden = !res;
+  line.classList.toggle('warn', !!res?.soft);
+  if (!res) return;
+  if (res.vector) line.textContent = 'Drawn from an SVG, so it prints sharp at any size.';
+  else if (res.soft) line.textContent = `Prints at ${res.ppi} ppi on this ${res.dpi} dpi card — below ${res.floor}, so it will look soft. Make it smaller or use a bigger picture.`;
+  else line.textContent = `Prints at ${res.ppi} ppi on this ${res.dpi} dpi card.`;
 }
 
 /** The arc row: only text boxes bend, so other text layers do not show it. */

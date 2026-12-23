@@ -266,6 +266,10 @@
             <span id="cardOverflowText"></span>
             <button class="btn tiny" id="cardOverflowSelect" type="button" title="Select the text that does not fit, to see its smallest size in Properties">Select</button>
           </div>
+          <div id="cardSoft" class="card-soft" hidden>
+            <span id="cardSoftText"></span>
+            <button class="btn tiny" id="cardSoftSelect" type="button" title="Select the picture that will print soft, to see how finely it prints in Properties">Select</button>
+          </div>
           <div id="iconPalette" class="icon-palette" hidden></div>
           <p class="hint" id="fieldHint">Load a template with named slots and its editable fields appear here.</p>
           <label class="field card-notes">
@@ -500,6 +504,7 @@
                 <button class="btn tiny" data-action="img-reset">Reset crop</button>
                 <button class="btn tiny" data-action="img-replace">Replace…</button>
               </div>
+              <p class="hint" id="pImagePpi" hidden></p>
               <label class="field slider"><span>Crop width <b id="cropWVal">100%</b></span>
                 <input type="range" id="cropW" min="5" max="100" step="1" value="100"></label>
               <label class="field slider"><span>Crop height <b id="cropHVal">100%</b></span>

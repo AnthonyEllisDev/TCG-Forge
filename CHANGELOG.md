@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.41.0 — pictures that will print soft
+
+- **A picture stretched past its own pixels is pointed out before it is
+  printed.** On screen the canvas is drawn at the zoom, so a small picture
+  over a big art window looks fine until the cards come back from the
+  printer. Card Fields now names any picture on the card that will print
+  below 200 ppi, and *Select* picks it; Properties → Image says how finely the selected picture
+  prints, every time it is resized; and *Export → Every card* and batch runs
+  list the cards and rows that have one. SVG pictures are drawn afresh at
+  every size and are never reported. See
+  [`docs/PRINT.md`](docs/PRINT.md#pictures-that-will-print-soft).
+
+### Fixed
+
+- **Deleting the card on screen while a deleted card was being brought back**
+  removed the card before it instead.
+- **A foil or gloss layer marked *Not printed*** still produced a mask — a
+  blank one — beside every exported card, and kept the masks option showing.
+- ***Fit to box* on a picture with an outline** ran half the outline off the
+  card; the outline now fits inside the box too.
+
 ## 0.40.0 — layers that are not printed
 
 - **A layer can stay on screen and out of print.** Tick *Properties → Layer →

@@ -65,6 +65,15 @@ export function initFieldsPanel() {
     const crowded = editor.overflowing();
     if (crowded.length) editor.select(crowded[0]);
   });
+  on($('#cardSoftSelect'), 'click', () => {
+    const [first] = editor.softPictures();
+    if (!first) return;
+    // A picture inside a group is chosen by choosing its group.
+    const layers = editor.objects();
+    let layer = first.obj;
+    while (!layers.includes(layer) && layer.group) layer = layer.group;
+    editor.select(layer);
+  });
   on($('#cardOwnReset'), 'click', () => {
     const reset = resetOwnChanges();
     if (reset) toast(`Back to the layout: ${describeOwnChanges(reset)}. Ctrl+Z brings them back.`, 'ok');
@@ -144,6 +153,20 @@ function syncOverflow() {
     : '';
 }
 
+/**
+ * Pictures stretched past the pixels they have print soft, and on screen
+ * nothing shows it: the canvas is drawn at the zoom, not at the card's dpi.
+ * Named here for the card on screen; an export of every card lists the
+ * others.
+ */
+function syncSoft() {
+  const box = $('#cardSoft');
+  if (!box) return;
+  const soft = editor.softPictures().map(({ obj, ppi }) => `${labelOf(obj)} (${ppi} ppi)`);
+  box.hidden = !soft.length;
+  $('#cardSoftText').textContent = soft.length ? `Will print soft: ${soft.join(', ')}` : '';
+}
+
 const currentFields = () => projectFields();
 
 /**
@@ -173,6 +196,7 @@ function render(force) {
 
   syncOwn();
   syncOverflow();
+  syncSoft();
   const fields = currentFields();
   const sig = signatureOf(fields);
   if (!force && sig === signature) {

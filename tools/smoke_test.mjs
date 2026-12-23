@@ -12715,6 +12715,261 @@ try {
   await page.screenshot({ path: 'smoke-not-printed.png' });
   await tableSetup();
 
+  /* ---- 0.41.0: pictures that print soft; four fixes ----------------------- */
+  // Delete pressed while a restore is still waiting: the delete kept the
+  // index it was given, the restore put a card back before it, and the card
+  // before the one on screen was deleted instead.
+  await tableSetup();
+  const removeRace = await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    const out = {};
+    try {
+      while (c.cardList().length < 5) await c.addCard();
+      ['X', 'A', 'B', 'C', 'D'].forEach((n, i) => c.setCardNotes(i, n));
+      const names = () => c.cardList().map((x) => c.notesOf(x)).join(',');
+      await c.switchCard(0);
+      await c.removeCard(0);
+      const id = c.deletedCards()[0].id;
+      await c.switchCard(2);
+      const binBefore = c.deletedCards().length;
+      out.before = names();
+      out.shownBefore = c.notesOf(c.cardList()[c.activeIndex()]);
+      const restoring = c.restoreCard(id);
+      const removing = c.removeCard();
+      out.results = await Promise.all([restoring, removing]);
+      while (!c.isSettled()) await c.settled();
+      out.after = names();
+      out.binAdded = c.deletedCards().length - binBefore;
+      out.shownAfter = c.notesOf(c.cardList()[c.activeIndex()]);
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  });
+  check('a card deleted while a restore waits is the card that was asked for',
+    !removeRace.error && removeRace.before === 'A,B,C,D' && removeRace.shownBefore === 'C'
+      && removeRace.after === 'X,A,B,D' && removeRace.binAdded === 0 && removeRace.shownAfter === 'X',
+    JSON.stringify(removeRace));
+  await tableSetup();
+
+  // A foil layer marked Not printed still made a foil mask — a blank one,
+  // written beside every card — and kept the Masks option showing.
+  await pagesFresh();
+  const noPrintMask = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const project = await import('/js/core/project.js');
+    const out = {};
+    let rect;
+    try {
+      rect = editor.insert('rect');
+      rect.set({ tcgFinish: 'foil', tcgNoPrint: true, fill: '#ff0000' });
+      out.shown = editor.finishesShown();
+      out.asked = editor.hasFinishLayers();
+      out.masks = (await project.renderFinishMasks({ multiplier: 0.25 })).length;
+      rect.set('tcgNoPrint', false);
+      out.printedMasks = (await project.renderFinishMasks({ multiplier: 0.25 })).map((m) => m.finish);
+    } catch (err) {
+      out.error = err.message;
+    } finally {
+      if (rect) editor.remove([rect]);
+    }
+    return out;
+  });
+  check('a finish layer that is not printed makes no mask and asks for none',
+    !noPrintMask.error && noPrintMask.shown.length === 0 && noPrintMask.asked === false
+      && noPrintMask.masks === 0 && JSON.stringify(noPrintMask.printedMasks) === '["foil"]',
+    JSON.stringify(noPrintMask));
+
+  // Fit to box sized a picture by its pixels alone, so a thick outline ran
+  // half its width off the card.
+  const outlineFit = await page.evaluate(async () => {
+    const { editor, state } = window.TCGForge;
+    const out = {};
+    try {
+      const cv = document.createElement('canvas');
+      cv.width = 400; cv.height = 300;
+      cv.getContext('2d').fillRect(0, 0, 400, 300);
+      const img = await fabric.FabricImage.fromURL(cv.toDataURL());
+      img.set({ stroke: '#ff0000', strokeWidth: 20 });
+      editor.place(img);
+      editor.select(img);
+      editor.emitSelection();
+      await new Promise((r) => setTimeout(r, 200));
+      document.querySelector('[data-action="img-fit"]').click();
+      await new Promise((r) => setTimeout(r, 200));
+      const bb = img.getBoundingRect();
+      out.left = Math.round(bb.left);
+      out.right = Math.round(bb.left + bb.width);
+      out.width = state.card.width;
+      img.set({ strokeUniform: true });
+      document.querySelector('[data-action="img-fit"]').click();
+      await new Promise((r) => setTimeout(r, 200));
+      const ub = img.getBoundingRect();
+      out.uniformLeft = Math.round(ub.left);
+      out.uniformRight = Math.round(ub.left + ub.width);
+      editor.canvas.discardActiveObject();
+      editor.remove([img]);
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  });
+  check('Fit to box keeps a picture\'s outline inside the box',
+    !outlineFit.error && outlineFit.left >= 0 && outlineFit.right <= outlineFit.width
+      && outlineFit.right - outlineFit.left >= outlineFit.width - 1
+      && outlineFit.uniformLeft >= 0 && outlineFit.uniformRight <= outlineFit.width
+      && outlineFit.uniformRight - outlineFit.uniformLeft >= outlineFit.width - 1,
+    JSON.stringify(outlineFit));
+  await pagesFresh();
+
+  // A small picture stretched over the art window prints soft, and nothing
+  // on screen showed it: Card Fields names it, Select picks it, Properties
+  // says how finely it prints, and a dpi change answers itself.
+  const smallPicture = (w, h) => page.evaluate(([width, height]) => {
+    const cv = document.createElement('canvas');
+    cv.width = width; cv.height = height;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#2a6f97'; g.fillRect(0, 0, width, height);
+    g.fillStyle = '#f4d35e'; g.fillRect(width / 4, height / 4, width / 2, height / 2);
+    return cv.toDataURL('image/png');
+  }, [w, h]);
+  const softPng = await smallPicture(120, 90);
+  const softUi = await page.evaluate(async (url) => {
+    const { editor } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    const out = {};
+    try {
+      out.before = document.getElementById('cardSoft').hidden;
+      await t.setFieldImage('art', url);
+      await new Promise((r) => setTimeout(r, 300));
+      const art = editor.findBySlot('art').find((o) => o.type === 'image');
+      out.res = editor.printResolution(art);
+      out.notice = document.getElementById('cardSoft').hidden ? null : document.getElementById('cardSoftText').textContent;
+      editor.canvas.discardActiveObject();
+      document.getElementById('cardSoftSelect').click();
+      await new Promise((r) => setTimeout(r, 300));
+      out.selected = editor.canvas.getActiveObject() === art;
+      const line = document.getElementById('pImagePpi');
+      out.readout = line.hidden ? null : line.textContent;
+      out.warn = line.classList.contains('warn');
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  }, softPng);
+  check('a picture stretched past its pixels is named in Card Fields, selected, and its ppi shown in Properties',
+    !softUi.error && softUi.before === true && softUi.res?.soft === true && softUi.res.ppi > 20 && softUi.res.ppi < 120
+      && softUi.notice === `Will print soft: Art window (${softUi.res.ppi} ppi)`
+      && softUi.selected === true && softUi.warn === true
+      && softUi.readout?.startsWith(`Prints at ${softUi.res.ppi} ppi on this 300 dpi card — below 200`),
+    JSON.stringify(softUi));
+  await page.screenshot({ path: 'smoke-soft-picture.png' });
+
+  // The card's dpi is how big an inch is: a picture stretched by about 1.6
+  // is soft at 300 dpi and sharp at 600, and the notice follows a dpi change
+  // with no layer moving; an undo brings 300 back and the notice with it.
+  const softDpi = await page.evaluate(async (url) => {
+    const { editor, state } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    const { history } = await import('/js/core/history.js');
+    const out = {};
+    try {
+      await t.setFieldImage('art', url);
+      await new Promise((r) => setTimeout(r, 400));
+      const art = () => editor.findBySlot('art').find((o) => o.type === 'image');
+      out.at300 = editor.printResolution(art());
+      out.notice300 = !document.getElementById('cardSoft').hidden;
+      editor.select(art());
+      editor.setCard({ dpi: 600 });
+      await new Promise((r) => setTimeout(r, 400));
+      out.at600 = editor.printResolution(art());
+      out.notice600 = !document.getElementById('cardSoft').hidden;
+      out.readout600 = document.getElementById('pImagePpi').textContent;
+      await history.undo();
+      await new Promise((r) => setTimeout(r, 400));
+      out.dpi = state.card.dpi;
+      out.back = !document.getElementById('cardSoft').hidden;
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  }, await smallPicture(400, 300));
+  check('the card\'s dpi decides whether a picture prints soft, and the notice follows it',
+    !softDpi.error && softDpi.at300?.soft === true && softDpi.notice300 === true
+      && softDpi.at600?.soft === false && Math.abs(softDpi.at600.ppi - softDpi.at300.ppi * 2) <= 1 && softDpi.notice600 === false
+      && softDpi.readout600 === `Prints at ${softDpi.at600.ppi} ppi on this 600 dpi card.`
+      && softDpi.dpi === 300 && softDpi.back === true,
+    JSON.stringify(softDpi));
+
+  // Not every picture counts: an SVG has no pixels to run out of, a big
+  // enough picture is sharp, and a hidden or not-printed one never prints.
+  const sharpPng = await smallPicture(1600, 1200);
+  const softSkip = await page.evaluate(async (url) => {
+    const { editor } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    const out = {};
+    const count = () => editor.softPictures().length;
+    try {
+      const art = () => editor.findBySlot('art').find((o) => o.type === 'image');
+      out.soft = count();
+      art().set('tcgNoPrint', true);
+      out.notPrinted = count();
+      art().set({ tcgNoPrint: undefined, visible: false });
+      out.hidden = count();
+      art().set('visible', true);
+      await t.setFieldImage('art', '/files/assets/backgrounds/ember.svg');
+      await new Promise((r) => setTimeout(r, 300));
+      out.svg = editor.printResolution(art());
+      out.svgCount = count();
+      await t.setFieldImage('art', url);
+      await new Promise((r) => setTimeout(r, 300));
+      out.sharp = editor.printResolution(art());
+      out.sharpCount = count();
+      out.notice = document.getElementById('cardSoft').hidden;
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  }, sharpPng);
+  check('an SVG, a sharp picture, and a hidden or not-printed one are never reported soft',
+    !softSkip.error && softSkip.soft === 1 && softSkip.notPrinted === 0 && softSkip.hidden === 0
+      && softSkip.svg?.vector === true && softSkip.svgCount === 0
+      && softSkip.sharp?.soft === false && softSkip.sharp.ppi >= 200 && softSkip.sharpCount === 0 && softSkip.notice === true,
+    JSON.stringify(softSkip));
+
+  // Export → Every card lists the cards with a soft picture by their place in
+  // the strip, and the run says which layer and how finely.
+  await tableSetup();
+  const softExport = await page.evaluate(async (url) => {
+    const { api } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const t = await import('/js/core/templates.js');
+    const out = {};
+    const realExport = api.exportImage;
+    const realWrite = api.writeJSON;
+    try {
+      await c.switchCard(1);
+      await t.setFieldImage('art', url);
+      await new Promise((r) => setTimeout(r, 300));
+      await c.switchCard(0);
+      api.exportImage = async ({ filename }) => ({ path: `exports/smoke-soft/${filename}` });
+      api.writeJSON = async (path) => ({ path });
+      const run = await c.exportCards({ multiplier: 1 });
+      out.soft = run.soft.map((s) => [s.index, s.layers.map((l) => l.replace(/\d+ ppi/, 'N ppi'))]);
+      out.overflow = run.overflow.length;
+    } catch (err) {
+      out.error = err.message;
+    } finally {
+      api.exportImage = realExport;
+      api.writeJSON = realWrite;
+    }
+    return out;
+  }, softPng);
+  check('exporting every card lists the cards whose pictures will print soft',
+    !softExport.error && JSON.stringify(softExport.soft) === '[[1,["Art window (N ppi)"]]]',
+    JSON.stringify(softExport));
+  await tableSetup();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });
