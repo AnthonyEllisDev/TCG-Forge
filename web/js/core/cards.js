@@ -1158,10 +1158,14 @@ export async function editCards(changes) {
       gone += 1;
       continue;
     }
+    let redraw = false;
     if (change.values) {
       const values = { ...card.values };
       for (const [slot, text] of Object.entries(change.values)) {
-        if (kinds.get(slot) === 'text') values[slot] = expandIcons(String(text ?? ''));
+        if (kinds.get(slot) !== 'text') continue;
+        const words = expandIcons(String(text ?? ''));
+        if (words !== (values[slot] ?? '')) redraw = true;
+        values[slot] = words;
       }
       card.values = values;
     }
@@ -1172,7 +1176,9 @@ export async function editCards(changes) {
       else delete card.notes;
     }
     updated += 1;
-    if (card === cards[state.project.activeCard]) onScreen = true;
+    // Redrawing the card on screen starts its undo history again, so only
+    // words that are drawn may do it — copies and notes are not on the canvas.
+    if (redraw && card === cards[state.project.activeCard]) onScreen = true;
   }
   if (onScreen) await redrawActive(cards);
   if (updated) state.setDirty(true);

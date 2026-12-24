@@ -145,6 +145,10 @@ it.
   own pixels is named in Card Fields, Properties and every-card exports with
   the ppi it will print at. See
   [`PRINT.md`](PRINT.md#pictures-that-will-print-soft).
+- **Words in the box** (0.42.0) — an auto-fitted text layer's words placed at
+  the top, in the middle or at the bottom of its box, so short rules text
+  sits where a set editor's rules box keeps it. See
+  [`TEMPLATES.md`](TEMPLATES.md#words-in-the-box).
 
 ## Next
 

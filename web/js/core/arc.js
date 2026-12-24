@@ -42,9 +42,13 @@ export function arcGeometry(width, degrees) {
   return { d, sag, radius };
 }
 
-/** How tall the text itself is, without the room its bend takes. */
+/**
+ * How tall the text itself is, without the room its bend takes or the room
+ * left around words placed in the middle or at the bottom of their box
+ * (core/textPlace.js).
+ */
 export function textHeightOf(obj) {
-  return (obj?.height || 0) - (obj?._arcSag || 0);
+  return (obj?.height || 0) - (obj?._arcSag || 0) - (obj?._placeRoom || 0);
 }
 
 /* ------------------------------------------------------------- drawing -- */

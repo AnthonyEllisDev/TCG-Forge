@@ -9,6 +9,7 @@ import { clamp, round, uid } from '../util/dom.js';
 import { state } from './state.js';
 import { collapseIcons, expandIcons } from './icons.js';
 import { arcGeometry, cleanArc, textHeightOf } from './arc.js';
+import { cleanPlace } from './textPlace.js';
 import { plainText } from './markup.js';
 import { FINISHES, cleanFinish } from './finish.js';
 import { alphaOf, cropToBox, refitGradient, withAlpha } from './effects.js';
@@ -1129,6 +1130,33 @@ class Editor {
       guard += 1;
     }
     this.canvas.requestRenderAll();
+  }
+
+  /**
+   * Place a text box's words at the top, in the middle or at the bottom of
+   * its auto-fit box (core/textPlace.js). Layout, like the box itself. Returns
+   * whether anything changed; the caller records the undo step.
+   */
+  setTextPlace(obj, place) {
+    if (obj?.type !== 'textbox') return false;
+    const value = cleanPlace(place);
+    if (cleanPlace(obj.tcgVAlign) === value) return false;
+    obj.set('tcgVAlign', value);
+    this.measureText(obj);
+    return true;
+  }
+
+  /**
+   * Measure a text layer again after one of its box settings changed, so the
+   * room kept around its words follows (auto-fit turned off leaves none).
+   */
+  measureText(obj) {
+    if (!obj?.initDimensions) return;
+    obj.initDimensions();
+    if (obj.tcgAutoFit) this.autoFitText(obj);
+    obj.setCoords();
+    obj.dirty = true;
+    this.canvas?.requestRenderAll();
   }
 
   /**

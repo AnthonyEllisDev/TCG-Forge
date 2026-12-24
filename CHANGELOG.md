@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.42.0 — words placed in their box
+
+- **Short words can sit in the middle or at the bottom of their box.** A
+  text layer auto-fitted to a box has always put its words at the top of it,
+  so a one-line rule left the bottom of the rules box empty. *Properties →
+  Typography → Words in the box* now places them at the top, in the middle
+  or at the bottom, on every card of the set, in every export, batch run and
+  sheet. The box keeps its designed height on screen, so snapping and
+  alignment see the box the template was laid out with. Words too long for
+  the box still start at the top and are reported as before. See
+  [`docs/TEMPLATES.md`](docs/TEMPLATES.md#words-in-the-box).
+
+### Fixed
+
+- **Applying the card table** with only the notes or copies of the card on
+  screen changed cleared that card's undo history; those columns are not
+  drawn, so the card is no longer redrawn for them.
+
 ## 0.41.0 — pictures that will print soft
 
 - **A picture stretched past its own pixels is pointed out before it is

@@ -234,6 +234,29 @@ with its words.
 It is stored as `tcgFitMin` on the layer, in pixels. A build from before
 0.28.0 ignores it and shrinks to 6 px as before.
 
+## Words in the box
+
+An auto-fitted layer has a box of its own height, and its words used to sit
+at the top of it — so a card with one line of rules left the rest of the
+rules box empty. **Words in the box** (Properties → Typography, under
+*Auto-fit text to box*) places them **at the top**, **in the middle** or **at
+the bottom**. It is part of the layout: every card in the set, every batch
+row, export, print sheet and tabletop sheet places its own words, however
+many lines they run to.
+
+- The layer keeps its designed height on screen while its words fit, so the
+  selection, snapping, *Align* and the guides see the box as laid out, and
+  the layer's top stays where it was.
+- Words that do not fit even at the smallest size are not moved: they start
+  at the top and run past the bottom, outlined and reported as described
+  above.
+- The list needs *Auto-fit text to box* — without it a box has no height of
+  its own, only its words' — and is disabled for arced text, whose box
+  already makes room for the bend.
+
+It is stored as `tcgVAlign` on the layer, `"middle"` or `"bottom"` (nothing
+for the top). A build from before 0.42.0 puts the words at the top.
+
 ## Template file
 
 `workspace/templates/<id>.json`

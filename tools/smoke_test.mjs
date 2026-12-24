@@ -12970,6 +12970,324 @@ try {
     JSON.stringify(softExport));
   await tableSetup();
 
+  /* ---- 0.42.0: words placed in their box; table keeps undo ------------ */
+  // Applying the card table with only the card on screen's notes or copies
+  // changed redrew the card, which starts its undo history again: a move
+  // made just before could no longer be undone.
+  await tableSetup();
+  const tableUndoMove = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const { history } = await import('/js/core/history.js');
+    const title = editor.objects().find((o) => o.tcgSlot === 'title');
+    const at = title.left;
+    title.set('left', at + 50);
+    title.setCoords();
+    editor.touch();
+    await new Promise((r) => setTimeout(r, 500));
+    return { at, moved: title.left };
+  });
+  await tableOpen();
+  await page.fill('#cardTable [data-card="1"][data-cell="_notes"]', 'Check the cost.');
+  await page.fill('#cardTable [data-card="1"][data-cell="qty"]', '3');
+  await tableFoot('Apply');
+  await page.waitForTimeout(400);
+  const tableUndo = await page.evaluate(async (move) => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const { history } = await import('/js/core/history.js');
+    const { closeModal } = await import('/js/ui/dialogs.js');
+    const out = {};
+    try {
+      closeModal();
+      const card = c.cardList()[c.activeIndex()];
+      out.notes = c.notesOf(card);
+      out.qty = c.qtyOf(card);
+      out.canUndo = history.status().canUndo;
+      await history.undo();
+      await new Promise((r) => setTimeout(r, 300));
+      out.back = editor.objects().find((o) => o.tcgSlot === 'title').left - move.at;
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  }, tableUndoMove);
+  check('applying the card table\'s notes or copies keeps the card\'s undo history',
+    !tableUndo.error && tableUndo.notes === 'Check the cost.' && tableUndo.qty === 3
+      && tableUndo.canUndo === true && Math.abs(tableUndo.back) < 0.5,
+    JSON.stringify(tableUndo));
+  await tableSetup();
+
+  // Where the words of a text layer are drawn, read from pixels: the first
+  // and last rows of pure green ink, from the layer's own top.
+  const placeInk = () => page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+    const zoom = editor.canvas.getZoom();
+    const vt = editor.canvas.viewportTransform;
+    const cv = editor.canvas.toCanvasElement(1 / zoom);
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    const shift = { x: vt[4] / zoom, y: vt[5] / zoom };
+    const x0 = Math.round(rules.left + shift.x);
+    const top = rules.top + shift.y;
+    let first = -1;
+    let last = -1;
+    for (let y = Math.round(top) - 4; y < top + rules.height + 60; y += 1) {
+      const d = g.getImageData(x0, y, Math.round(rules.width), 1).data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] < 70 && d[i + 1] > 190 && d[i + 2] < 70) {
+          if (first < 0) first = y;
+          last = y;
+          break;
+        }
+      }
+    }
+    return { first: Math.round(first - top), last: Math.round(last - top) };
+  });
+
+  // Short words sit at the top, the middle or the bottom of the auto-fit
+  // box; the layer's top stays put and the box keeps its designed height;
+  // words that do not fit start at the top and are still reported.
+  await pagesFresh();
+  const placeShort = {};
+  for (const place of ['top', 'middle', 'bottom']) {
+    const box = await page.evaluate(({ place }) => {
+      const { editor } = window.TCGForge;
+      const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+      rules.set({ text: 'Draw a card.', fill: '#00ff00' });
+      editor.setTextPlace(rules, place);
+      editor.measureText(rules);
+      editor.canvas.discardActiveObject();
+      editor.canvas.renderAll();
+      return { top: rules.top, height: Math.round(rules.height), fit: rules.tcgFitHeight, place: rules.tcgVAlign ?? 'top' };
+    }, { place });
+    placeShort[place] = { ...box, ink: await placeInk() };
+  }
+  const placeLong = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+    rules.set({ text: 'Every word of this rules text is long enough to run out of its box. '.repeat(12), tcgFitMin: 20 });
+    editor.measureText(rules);
+    editor.canvas.discardActiveObject();
+    editor.canvas.renderAll();
+    return { height: Math.round(rules.height), fit: rules.tcgFitHeight, over: editor.overflowing().length,
+      place: rules.tcgVAlign, size: rules.fontSize };
+  });
+  placeLong.ink = await placeInk();
+  // Short words after long ones grow back to the designed size: the room
+  // below them is not words, or auto-fit would think the box already full.
+  placeLong.after = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+    rules.set({ text: 'Draw a card.' });
+    editor.measureText(rules);
+    return { size: rules.fontSize, designed: rules.tcgFitSize, height: Math.round(rules.height) };
+  });
+  const placeMid = (s) => (s.ink.first + s.ink.last) / 2;
+  check('short words sit at the top, in the middle or at the bottom of their box',
+    placeShort.top.ink.first >= 0 && placeShort.top.ink.first < 12 && placeShort.top.height < 60
+      && placeShort.middle.height === placeShort.middle.fit && placeShort.bottom.height === placeShort.bottom.fit
+      && placeShort.middle.top === placeShort.top.top && placeShort.bottom.top === placeShort.top.top
+      && Math.abs(placeMid(placeShort.middle) - placeShort.middle.fit / 2) < 8
+      && placeShort.bottom.ink.last > placeShort.bottom.fit - 12 && placeShort.bottom.ink.last <= placeShort.bottom.fit
+      && placeShort.bottom.place === 'bottom',
+    JSON.stringify(placeShort));
+  check('words too long for their box start at the top and are still reported; short words grow back',
+    placeLong.place === 'bottom' && placeLong.size === 20 && placeLong.over === 1
+      && placeLong.height > placeLong.fit && placeLong.ink.first >= 0 && placeLong.ink.first < 12
+      && placeLong.after.size === placeLong.after.designed && placeLong.after.size > 20
+      && placeLong.after.height === placeLong.fit,
+    JSON.stringify(placeLong));
+  await pagesFresh();
+
+  // The place is layout: it survives a save and reopen and an undo, every
+  // card's words are placed in the box on screen, and every-card exports
+  // draw each card's words placed as well.
+  await tableSetup();
+  const placeCards = await page.evaluate(async () => {
+    const { editor, api } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const project = await import('/js/core/project.js');
+    const { history } = await import('/js/core/history.js');
+    const out = {};
+    const realExport = api.exportImage;
+    const realWrite = api.writeJSON;
+    const rulesOf = () => editor.objects().find((o) => o.tcgSlot === 'rules');
+    const centre = (o) => {
+      const room = o._placeRoom || 0;
+      const text = o.height - room;
+      return Math.round(room / 2 + text / 2);
+    };
+    try {
+      const rules = rulesOf();
+      rules.set('fill', '#00ff00');
+      out.changed = editor.setTextPlace(rules, 'middle');
+      editor.touch();
+      await new Promise((r) => setTimeout(r, 450));
+      out.same = editor.setTextPlace(rules, 'middle');
+      await c.editCards([{ id: c.cardList()[0].id, values: { rules: 'One line.' } },
+        { id: c.cardList()[2].id, values: { rules: 'A rules text of a few lines, long enough to wrap twice or more inside the box and still fit it well.' } }]);
+      await new Promise((r) => setTimeout(r, 200));
+      out.onCards = [];
+      for (const i of [0, 2]) {
+        await c.switchCard(i);
+        const o = rulesOf();
+        out.onCards.push({ room: Math.round(o._placeRoom), centre: centre(o), fit: o.tcgFitHeight });
+      }
+      const saved = await project.serializeProject({ embed: false });
+      out.saved = saved.canvas.objects.find((o) => o.tcgSlot === 'rules')?.tcgVAlign;
+      await project.openProjectData(JSON.parse(JSON.stringify(saved)), { path: null });
+      await new Promise((r) => setTimeout(r, 300));
+      out.reopened = rulesOf().tcgVAlign;
+      out.reopenedHeight = Math.round(rulesOf().height);
+      const shots = [];
+      api.exportImage = async ({ filename, dataURL }) => {
+        shots.push(dataURL);
+        return { path: `exports/smoke-place/${filename}` };
+      };
+      api.writeJSON = async (path) => ({ path });
+      await c.exportCards({ multiplier: 1 });
+      const o = rulesOf();
+      const read = async (url) => {
+        const img = new Image();
+        await new Promise((r, j) => { img.onload = r; img.onerror = j; img.src = url; });
+        const cv = document.createElement('canvas');
+        cv.width = img.width; cv.height = img.height;
+        const g = cv.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0);
+        let first = -1;
+        let last = -1;
+        for (let y = Math.round(o.top); y < o.top + o.tcgFitHeight + 20; y += 1) {
+          const d = g.getImageData(Math.round(o.left), y, Math.round(o.width), 1).data;
+          for (let i = 0; i < d.length; i += 4) {
+            if (d[i] < 70 && d[i + 1] > 190 && d[i + 2] < 70) { if (first < 0) first = y; last = y; break; }
+          }
+        }
+        return Math.round((first + last) / 2 - o.top);
+      };
+      out.exported = [];
+      for (const url of shots) out.exported.push(await read(url));
+      out.fit = o.tcgFitHeight;
+      editor.setTextPlace(o, 'top');
+      editor.touch();
+      await new Promise((r) => setTimeout(r, 450));
+      await history.undo();
+      await new Promise((r) => setTimeout(r, 300));
+      out.undone = rulesOf().tcgVAlign;
+    } catch (err) {
+      out.error = err.message;
+    } finally {
+      api.exportImage = realExport;
+      api.writeJSON = realWrite;
+    }
+    return out;
+  });
+  check('the place in the box is kept by every card, a save, an undo and every-card exports',
+    !placeCards.error && placeCards.changed === true && placeCards.same === false
+      && placeCards.onCards.length === 2 && placeCards.onCards.every((x) => Math.abs(x.centre - x.fit / 2) < 2)
+      && placeCards.onCards[0].room > placeCards.onCards[1].room && placeCards.onCards[1].room > 0
+      && placeCards.saved === 'middle' && placeCards.reopened === 'middle' && placeCards.reopenedHeight === placeCards.fit
+      && placeCards.exported.length === 3 && placeCards.exported.every((y) => Math.abs(y - placeCards.fit / 2) < 10)
+      && placeCards.undone === 'middle',
+    JSON.stringify(placeCards));
+  await tableSetup();
+
+  // Properties offers the place beside auto-fit: chosen from the list, it
+  // moves the words; it is disabled, with the hint, while auto-fit is off
+  // or the words are arced; and turning auto-fit off gives the room back.
+  await pagesFresh();
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+    rules.set({ text: 'Draw a card.', fill: '#00ff00' });
+    editor.measureText(rules);
+    editor.select(rules);
+    editor.emitSelection();
+  });
+  await page.waitForTimeout(200);
+  const placeUiBefore = await page.evaluate(() => ({
+    shown: document.getElementById('pVAlign').checkVisibility(),
+    disabled: document.getElementById('pVAlign').disabled,
+    value: document.getElementById('pVAlign').value,
+    options: [...document.getElementById('pVAlign').options].map((o) => o.textContent),
+    hint: document.getElementById('pVAlignHint').checkVisibility(),
+  }));
+  await page.selectOption('#pVAlign', 'bottom');
+  await page.waitForTimeout(200);
+  const placeUiChosen = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+    return { place: rules.tcgVAlign, height: Math.round(rules.height), fit: rules.tcgFitHeight };
+  });
+  await page.screenshot({ path: 'smoke-words-in-box.png' });
+  await page.uncheck('#pAutoFit');
+  await page.waitForTimeout(200);
+  const placeUiOff = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+    const out = {
+      disabled: document.getElementById('pVAlign').disabled,
+      hint: document.getElementById('pVAlignHint').checkVisibility(),
+      height: Math.round(rules.height),
+      room: rules._placeRoom,
+    };
+    rules.set('tcgAutoFit', true);
+    editor.setTextArc(rules, 40);
+    editor.select(rules);
+    editor.emitSelection();
+    out.arcDisabled = document.getElementById('pVAlign').disabled;
+    out.arcRoom = rules._placeRoom;
+    const art = editor.findBySlot('art')[0];
+    editor.select(art);
+    editor.emitSelection();
+    out.onArt = document.getElementById('pVAlign').checkVisibility();
+    editor.canvas.discardActiveObject();
+    return out;
+  });
+  check('Properties places the words from a list beside auto-fit, and disables it without a box',
+    placeUiBefore.shown && !placeUiBefore.disabled && placeUiBefore.value === 'top' && !placeUiBefore.hint
+      && placeUiBefore.options.join('|') === 'At the top|In the middle|At the bottom'
+      && placeUiChosen.place === 'bottom' && placeUiChosen.height === placeUiChosen.fit
+      && placeUiOff.disabled && placeUiOff.hint && placeUiOff.room === 0 && placeUiOff.height < 60
+      && placeUiOff.arcDisabled && placeUiOff.arcRoom === 0 && !placeUiOff.onArt,
+    JSON.stringify({ placeUiBefore, placeUiChosen, placeUiOff }));
+  await pagesFresh();
+
+  // Editing on the canvas finds the letter under the pointer where the words
+  // are drawn, not where they would be at the top of the box: a double-click
+  // on the middle of the drawn word selects that word.
+  await pagesFresh();
+  const placeEditAt = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+    rules.set({ text: 'Alpha\nFireball\nOmega', textAlign: 'left' });
+    editor.setTextPlace(rules, 'middle');
+    editor.canvas.discardActiveObject();
+    editor.canvas.renderAll();
+    const zoom = editor.canvas.getZoom();
+    const vt = editor.canvas.viewportTransform;
+    const rect = editor.canvas.upperCanvasEl.getBoundingClientRect();
+    const room = rules._placeRoom;
+    const y = rules.top + room / 2 + (rules.height - room) / 2;
+    const x = rules.left + rules.getLineWidth(1) / 2;
+    return { x: rect.left + x * zoom + vt[4], y: rect.top + y * zoom + vt[5], room };
+  });
+  await page.mouse.click(placeEditAt.x, placeEditAt.y);
+  await page.mouse.dblclick(placeEditAt.x, placeEditAt.y);
+  await page.waitForTimeout(300);
+  const placeEdit = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const obj = editor.canvas.getActiveObject();
+    const out = { editing: !!obj?.isEditing, selected: obj?.isEditing ? obj.text.slice(obj.selectionStart, obj.selectionEnd) : null,
+      slot: obj?.tcgSlot };
+    if (obj?.isEditing) obj.exitEditing();
+    editor.canvas.discardActiveObject();
+    return out;
+  });
+  check('editing words placed in the middle of their box finds the word under the pointer',
+    placeEditAt.room > 30 && placeEdit.editing && placeEdit.slot === 'rules' && placeEdit.selected === 'Fireball',
+    JSON.stringify({ placeEditAt, placeEdit }));
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

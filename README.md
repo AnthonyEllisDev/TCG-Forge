@@ -94,7 +94,9 @@ spacing, alignment, uppercase transform, and auto-fit that shrinks rules text
 until it fits its box (and never grows past the size the template intended,
 or shrinks below the smallest size you allow — words that still do not fit
 are outlined, and named when you export every card; see
-[`docs/TEMPLATES.md`](docs/TEMPLATES.md#text-that-does-not-fit)).
+[`docs/TEMPLATES.md`](docs/TEMPLATES.md#text-that-does-not-fit)). Short
+words can sit in the middle or at the bottom of their box instead of the top
+(see [`docs/TEMPLATES.md`](docs/TEMPLATES.md#words-in-the-box)).
 Text can arc, too — a title arched like a banner or a line curved under the
 art, wrapped lines running parallel (see
 [`docs/TEMPLATES.md`](docs/TEMPLATES.md#arced-text)). And words inside a

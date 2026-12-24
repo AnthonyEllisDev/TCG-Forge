@@ -12,6 +12,7 @@ import { history } from '../core/history.js';
 import { assets } from '../core/assets.js';
 import { labelOf } from '../core/objects.js';
 import { cleanArc, textHeightOf } from '../core/arc.js';
+import { PLACES, cleanPlace } from '../core/textPlace.js';
 import { choicesOf, collectFields, parseChoices, setCardClip } from '../core/templates.js';
 import {
   activeIndex,
@@ -518,11 +519,13 @@ function bindText() {
     const obj = selection()[0];
     if (selection().length !== 1 || !editor.setTextArc(obj, num(n.value))) return;
     syncArc(obj);
+    syncPlace(obj);
   });
   on(el('pArcFlat'), 'click', () => {
     const obj = selection()[0];
     if (selection().length !== 1 || !editor.setTextArc(obj, 0)) return;
     syncArc(obj);
+    syncPlace(obj);
     // The button disables itself; keep the keyboard where it was working.
     el('pArc')?.focus();
   });
@@ -535,8 +538,10 @@ function bindText() {
       if (n.checked) {
         o.set('tcgFitHeight', o.tcgFitHeight || textHeightOf(o));
         o.set('tcgFitSize', o.tcgFitSize || o.fontSize);
-        editor.autoFitText(o);
       }
+      // Off, the box goes and so does the room kept around the words in it.
+      editor.measureText(o);
+      syncPlace(o);
     }),
     'change'
   );
@@ -551,6 +556,11 @@ function bindText() {
       editor.autoFitText(o);
     })
   );
+
+  el('pVAlign')?.replaceChildren(
+    ...PLACES.map((place) => new Option(PLACE_LABELS[place], place))
+  );
+  bindInput('pVAlign', (n) => apply((o) => editor.setTextPlace(o, n.value)), 'change');
 
   bindInput('pSlot', (n) => {
     // Renaming one layer's slot carries every card's words to the new name
@@ -1046,6 +1056,7 @@ export function sync() {
       setVal('pFitMin', obj.tcgFitMin || '');
       el('pFitMin').disabled = !obj.tcgAutoFit;
       syncArc(obj);
+      syncPlace(obj);
       setVal('pSlot', obj.tcgSlot || '');
       syncChoices(obj);
       setVal('pNumbering', obj.tcgNumbering || '');
@@ -1158,6 +1169,24 @@ function syncArc(obj) {
   if (document.activeElement !== el('pArc')) setVal('pArc', arc);
   setText('pArcVal', `${arc}°`);
   el('pArcFlat').disabled = !arc;
+}
+
+const PLACE_LABELS = { top: 'At the top', middle: 'In the middle', bottom: 'At the bottom' };
+
+/**
+ * Where a text box's words sit in its auto-fit box. Without the box, or bent
+ * into an arc, there is nowhere to place them, so the list is disabled and
+ * the hint says why.
+ */
+function syncPlace(obj) {
+  const select = el('pVAlign');
+  if (!select) return;
+  const shown = obj?.type === 'textbox';
+  select.closest('label').hidden = !shown;
+  const off = !shown || !obj.tcgAutoFit || !!cleanArc(obj.tcgArc);
+  select.disabled = off;
+  el('pVAlignHint').hidden = !shown || !off;
+  if (shown) setVal('pVAlign', cleanPlace(obj.tcgVAlign) || 'top');
 }
 
 /**

@@ -94,6 +94,7 @@ web/
     │   ├── assets.js   asset index and font registration
     │   ├── icons.js    icons in text: reads icon fonts, {name} tokens
     │   ├── arc.js      arced text: the angle, its curve, and Fabric's text-on-path
+    │   ├── textPlace.js words placed at the top, middle or bottom of their box
     │   ├── markup.js   <b>/<i> tags in text: bold and italic words, drawn not stored
     │   ├── templates.js template load/save and the slot system
     │   ├── cards.js    multi-card projects: the card list and switching
@@ -174,6 +175,7 @@ Fabric serialises its own properties. TCG Forge adds a small set, listed in
 | `tcgArtBox` | the art window an image was fitted into |
 | `tcgAutoFit`, `tcgFitHeight`, `tcgFitSize` | auto-shrinking text |
 | `tcgFitMin` | the smallest size auto-fit may shrink a layer to (6 px when absent); words that do not fit at it are reported, not shrunk further |
+| `tcgVAlign` | on an auto-fitted text box: `"middle"` or `"bottom"` places its words in the box (absent is the top) |
 | `tcgUppercase` | force uppercase on field updates |
 | `tcgClip` | clip this layer to the card rectangle |
 | `tcgCardClip` | marks the clipPath `tcgClip` installed, so it can be removed again |
@@ -255,6 +257,21 @@ layout's own bend too, since the arc is layout. A justified arc is laid out
 by `arc.js` itself (`justifyOnArc()`): Fabric places path text by left,
 centre or right and only widens spaces afterwards, which left it drawn
 left-aligned.
+
+Words placed in their box (`tcgVAlign`, 0.42.0,
+`docs/TEMPLATES.md#words-in-the-box`) follow the arc's pattern: only the
+word is saved. `core/textPlace.js` wraps `initDimensions()` after `arc.js`
+(it is imported after it) and, for an auto-fitted, unarced box whose words
+are shorter than `tcgFitHeight`, adds the spare height to the box as
+`_placeRoom`; `_getTopOffset()` moves the words down by half of it or all of
+it. Fabric draws the lines, background, decorations, caret and selection
+from that offset and hit-tests the pointer against it, so editing on the
+canvas needs nothing more. `textHeightOf()` subtracts `_placeRoom` as well
+as the bend, so auto-fit, overflow reporting and the Properties Height box
+measure the words. `editor.setTextPlace()` sets it;
+`editor.measureText()` re-measures after a box setting changes (auto-fit
+turned off drops the room). It is layout: not an override key, not pasted
+by *Paste style* (the auto-fit box never is).
 
 **Bold and italic words** (`<b>…</b>`, `<i>…</i>`, 0.25.0,
 `docs/TEMPLATES.md#bold-and-italic-words`) follow the icon colours' pattern:
