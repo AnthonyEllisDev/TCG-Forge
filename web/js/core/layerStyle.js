@@ -3,10 +3,11 @@
  *
  * Making a second title look like the first, or every stat box like the one
  * already finished, meant reading each setting off one layer and typing it
- * into the other. Copying a layer's style keeps how it looks — fill, outline,
- * shadow, opacity and blend, and for text its typeface and spacing, for a
- * picture its adjustments — and pasting puts that onto every selected layer,
- * as far as each kind of layer can take it. One paste is one undo step.
+ * into the other. Copying a layer's style keeps how it looks — fill (and any
+ * texture in it), outline, shadow, opacity and blend, and for text its
+ * typeface and spacing, for a picture its adjustments — and pasting puts that
+ * onto every selected layer, as far as each kind of layer can take it. One
+ * paste is one undo step.
  *
  * What a layer *is* never travels: where it sits, its size and turn, its
  * words, slot, condition, numbering, print finish, auto-fit box and arc. Those
@@ -24,6 +25,7 @@ import { history } from './history.js';
 import { isSwitching } from './cards.js';
 import { labelOf } from './objects.js';
 import { applyFilters, fillOf, filterValues, paintFill } from './effects.js';
+import { cleanTexture } from './texture.js';
 
 const TEXT_TYPES = new Set(['textbox', 'i-text', 'text']);
 
@@ -54,7 +56,11 @@ export function readStyle(obj) {
   for (const key of SHARED) style[key] = plain(obj[key]);
   style.shadow = obj.shadow ? plain(obj.shadow.toObject?.() ?? obj.shadow) : null;
   if (kind !== 'group') for (const key of OUTLINE) style[key] = plain(obj[key] ?? null);
-  if (kind === 'text' || kind === 'shape') style.fill = fillOf(obj);
+  if (kind === 'text' || kind === 'shape') {
+    style.fill = fillOf(obj);
+    // The picture tiled through the fill goes with it.
+    style.texture = plain(cleanTexture(obj.tcgTexture) ?? null);
+  }
   if (kind === 'text') {
     style.text = Object.fromEntries(TYPE.map((key) => [key, plain(obj[key])]));
     style.text.tcgIconColors = plain(obj.tcgIconColors);
@@ -88,6 +94,7 @@ export function applyStyle(obj, style) {
   }
   // After the typeface, which changes the box a gradient is laid across.
   if ((kind === 'text' || kind === 'shape') && 'fill' in style) paintFill(obj, style.fill);
+  if ((kind === 'text' || kind === 'shape') && 'texture' in style) editor.setTexture(obj, style.texture);
   if (kind === 'text' && obj.tcgAutoFit) editor.autoFitText(obj);
   if (kind === 'image' && style.kind === 'image') applyFilters(obj, style.filters);
   if (centre) obj.setPositionByOrigin(centre, 'center', 'center');

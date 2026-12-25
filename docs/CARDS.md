@@ -191,6 +191,10 @@ version of a marked layer, do it from a card that has not marked it.
   by *Paste style*) over a layer the layout fills with a plain colour. A layer
   whose layout fill is a gradient can still be moved, resized, turned or faded
   for one card, but a change to its fill is a change to the layout.
+- A text box's size for one card is its width and, when it is auto-fitted, the
+  height of its box (*Properties → Height*): a long title can have a taller box
+  on its own card while the rest keep the layout's. A texture in the fill is
+  the layout's.
 
 This is Magic Set Editor's *options specific to this card*, for layout rather
 than style settings.

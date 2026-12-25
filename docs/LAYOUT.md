@@ -1,8 +1,9 @@
 # Arranging layers
 
 Everything on a card is a layer. This page covers lining layers up with each
-other and with the card, making several layers the same size, and the rulers
-and guides that keep a layout's lines in place.
+other and with the card, making several layers the same size, filling them
+with colour and texture, and the rulers and guides that keep a layout's lines
+in place.
 
 ## Align
 
@@ -102,6 +103,39 @@ there would be nothing to see.
 In the file a see-through colour is written `rgba(255,255,255,0.45)`, a solid
 one as hex.
 
+## Texture fills
+
+*Properties → Fill → Texture* tiles a picture through a text or shape layer
+wherever its fill would paint: a title in gold leaf, a stats plate in stone, a
+banner in cloth. The list offers every picture in `workspace/assets/textures`
+(drop a file there, or import it into the *Textures* tab of the Asset Library);
+*None* takes the texture off again. *Size %* is how big the picture is tiled,
+as a percentage of its own size — 100 draws it pixel for pixel on the card, 50
+packs twice as many repeats into the same space.
+
+The words stay words. Every card's own title is drawn in the texture, auto-fit
+and arcs work as before, and the texture follows the layer when it is moved,
+resized or turned. It appears everywhere the card does: exports, *Every card*,
+batch runs, print sheets, card pages, tabletop sheets and the strip's tiles.
+
+The texture is part of the layout, the same on every card, saved with the
+project and with a template, and undone like any other change. *Copy style*
+takes it along with the fill. The fill itself is kept underneath: it is what
+Properties shows and edits, what a card's own colour change sets, and what is
+drawn whenever the picture cannot be found — so a texture that was moved or
+renamed leaves the layer readable, and Properties names it *(missing)* and
+says the fill is drawn instead. With *Embed images* ticked a project carries
+the texture's picture inside the file, as it does every other picture.
+
+A texture repeats edge to edge, so a picture made to tile — the same at its
+left and right edges, its top and bottom — repeats without a seam. The two
+shipped with the sample pack, `gold-leaf` and `stone`, are made that way; the
+`hatch-light` and `hatch-dark` overlays are mostly clear and are meant to be
+laid over a card as a layer of their own. A see-through texture shows what is
+behind the layer through it, as a see-through fill would. A finish mask is cut
+from the card as it is drawn, so on a foil layer only the solid parts of its
+texture are foiled.
+
 ## Copy style, paste style
 
 Select one layer and press *Properties → Layer → Copy style* (**Ctrl/⌘ + Alt +
@@ -112,7 +146,7 @@ V**). Each layer takes as much of the style as it has room for:
 | --- | --- | --- | --- | --- |
 | Opacity, blend, shadow | yes | yes | yes | yes |
 | Outline (colour, width, dashes) | yes | yes | yes | — |
-| Fill, plain or gradient | yes | yes | — | — |
+| Fill, plain or gradient, and its texture | yes | yes | — | — |
 | Typeface, weight, italic, underline, alignment, line height, spacing, icon colours | yes | — | — | — |
 | Adjustments (brightness, contrast…) | — | — | from a picture | — |
 

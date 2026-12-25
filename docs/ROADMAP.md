@@ -149,6 +149,10 @@ it.
   the top, in the middle or at the bottom of its box, so short rules text
   sits where a set editor's rules box keeps it. See
   [`TEMPLATES.md`](TEMPLATES.md#words-in-the-box).
+- **Texture fills** (0.43.0) — a picture from `assets/textures` tiled through
+  a text or shape layer's fill at a chosen size, drawn everywhere the card is,
+  with the fill underneath for when the picture is missing. See
+  [`LAYOUT.md`](LAYOUT.md#texture-fills).
 
 ## Next
 

@@ -15,6 +15,9 @@
  *               — but only because it is listed below.
  *   tcgArc    - degrees of circle a text box's words are bent along (see
  *               core/arc.js); absent for straight text
+ *   tcgTexture - `{path, scale}`: a picture tiled through a text or shape
+ *               layer's fill, drawn in place of it (core/texture.js); the fill
+ *               is what shows while the picture is missing
  *   tcgShowIf - a slot name: the layer is shown only while that slot holds
  *               something ("!slot" inverts it), or "slot=value" while its words
  *               are that value. See editor.applyConditions().
@@ -53,6 +56,7 @@ export const CUSTOM_PROPS = [
   'tcgFitSize',
   'tcgFitMin',
   'tcgVAlign',
+  'tcgTexture',
   'tcgShowIf',
   'tcgNumbering',
   'tcgIconColors',
@@ -77,24 +81,29 @@ export const CUSTOM_PROPS = [
 
 /**
  * What a card may change about a layer for itself alone: where it sits, its
- * size and turn, how see-through it is, and a plain colour. Nothing that
+ * size and turn, how see-through it is, and a plain colour (and a text box's
+ * height, which is its auto-fit box: `tcgFitHeight`). Nothing that
  * changes what a layer *is* — its text belongs to the card's slots already,
  * and its stacking order is the layout's. Which of these apply depends on the
  * layer: see overrideKeysFor().
  */
-export const OVERRIDE_KEYS = ['left', 'top', 'scaleX', 'scaleY', 'width', 'height', 'angle', 'opacity', 'fill'];
+export const OVERRIDE_KEYS = ['left', 'top', 'scaleX', 'scaleY', 'width', 'height', 'tcgFitHeight', 'angle', 'opacity', 'fill'];
 
 /**
  * The override keys that mean "size" differ by layer. A resized box or
  * triangle has its scale folded into width and height (editor.bakeScale), and
- * a text box is resized by its width — its height follows its words. An
- * image's width and height are its crop, so a picture is sized by scale alone.
+ * a text box is resized by its width — its height follows its words, or is
+ * its auto-fit box when it has one, which Properties' H sets. An image's width
+ * and height are its crop, so a picture is sized by scale alone.
  */
 export function overrideKeysFor(obj) {
   const type = String(obj?.type || '').toLowerCase();
   return OVERRIDE_KEYS.filter((key) => {
     if (key === 'width') return type === 'rect' || type === 'triangle' || type === 'textbox';
     if (key === 'height') return type === 'rect' || type === 'triangle';
+    // Only a box the layout has: one given later (ticking auto-fit) is the
+    // layout's, as auto-fit itself is.
+    if (key === 'tcgFitHeight') return type === 'textbox' && obj.tcgFitHeight > 0;
     if (key === 'fill') return typeof obj?.fill === 'string';
     return true;
   });

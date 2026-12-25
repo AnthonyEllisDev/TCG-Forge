@@ -42,6 +42,18 @@ export function spareRoom(obj) {
   return Math.max(0, obj.tcgFitHeight - obj.calcTextHeight());
 }
 
+/**
+ * How far below the middle of its box the middle of `obj`'s words is drawn,
+ * in the layer's own units, as last measured: 0 at the top of a box the words
+ * fill, half the spare room for words at the bottom. Anything that keeps the
+ * words where they are while the room comes or goes (an arc) moves the box by
+ * the change in this.
+ */
+export function wordsDrop(obj) {
+  const room = obj?._placeRoom || 0;
+  return room ? room * ((ABOVE[obj.tcgVAlign] || 0) - 0.5) : 0;
+}
+
 /* ------------------------------------------------------------- drawing -- */
 
 /*

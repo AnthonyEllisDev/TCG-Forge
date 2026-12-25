@@ -13,6 +13,9 @@ import { assets } from '../core/assets.js';
 import { labelOf } from '../core/objects.js';
 import { cleanArc, textHeightOf } from '../core/arc.js';
 import { PLACES, cleanPlace } from '../core/textPlace.js';
+import {
+  MAX_TEXTURE_SCALE, MIN_TEXTURE_SCALE, canTexture, cleanTexture, loadTexture, textureShown,
+} from '../core/texture.js';
 import { choicesOf, collectFields, parseChoices, setCardClip } from '../core/templates.js';
 import {
   activeIndex,
@@ -64,6 +67,7 @@ const el = (id) => document.getElementById(id);
 export function initProperties() {
   bindTransform();
   bindFill();
+  bindTexture();
   bindStroke();
   bindShadow();
   bindText();
@@ -76,6 +80,8 @@ export function initProperties() {
   bus.on(EVT.OBJECTS, syncTextValues);
   bus.on(EVT.OBJECTS, syncLayerValues);
   bus.on(EVT.FONTS, populateFonts);
+  // A picture dropped into assets/textures is offered at once.
+  bus.on(EVT.ASSETS, () => syncTexture(selection()));
   bus.on(EVT.CARD, sync);
   populateFonts();
   sync([]);
@@ -352,6 +358,99 @@ function bindFill() {
   bindAlpha('gradAAlpha', (fromAlpha) => gradientUpdate({ fromAlpha }));
   bindAlpha('gradBAlpha', (toAlpha) => gradientUpdate({ toAlpha }));
   bindInput('gradAngle', (n) => gradientUpdate({ angle: num(n.value) }));
+}
+
+/* -------------------------------------------------------------- texture -- */
+
+/** The selected layers a texture can go on. */
+const texturable = () => selection().filter((obj) => canTexture(obj));
+
+function bindTexture() {
+  bindInput('pTexture', async (n) => {
+    const path = n.value;
+    const layers = texturable();
+    if (!layers.length) return;
+    if (!path) {
+      apply((o) => editor.setTexture(o, null));
+      syncTexture(selection());
+      return;
+    }
+    const scale = textureScale();
+    // Loaded before it is set, so the layer is never drawn waiting for it.
+    const picture = await loadTexture({ path });
+    if (!picture) {
+      toast(`Could not load ${path} as a picture.`, 'err');
+      syncTexture(selection());
+      return;
+    }
+    // The selection may have changed while the picture loaded; only the
+    // layers it was chosen for take it.
+    const now = texturable();
+    if (now.length !== layers.length || now.some((obj, i) => obj !== layers[i])) return;
+    apply((o) => editor.setTexture(o, { path, scale: cleanTexture(o.tcgTexture)?.scale ?? scale }));
+    syncTexture(selection());
+  }, 'change');
+  bindInput('pTextureScale', (n) => {
+    if (n.validity.badInput || n.value === '') return;
+    apply((o) => {
+      const texture = cleanTexture(o.tcgTexture);
+      if (texture) editor.setTexture(o, { ...texture, scale: Number(n.value) });
+    });
+  });
+  on(el('pTextureScale'), 'change', () => syncTexture(selection()));
+}
+
+/** The size typed in the box, or 100. */
+function textureScale() {
+  const node = el('pTextureScale');
+  const value = Number(node.value);
+  if (node.value === '' || !Number.isFinite(value)) return 100;
+  return clamp(Math.round(value), MIN_TEXTURE_SCALE, MAX_TEXTURE_SCALE);
+}
+
+/**
+ * Offer every picture in assets/textures, and keep a texture the layer names
+ * that is not there (moved, renamed, embedded in the file) in the list as it
+ * is, so choosing nothing new never drops it.
+ */
+function syncTexture(objs) {
+  const row = el('textureRow');
+  const select = el('pTexture');
+  const hint = el('pTextureHint');
+  if (!row || !select) return;
+  const layers = (objs || []).filter((obj) => canTexture(obj));
+  row.hidden = !layers.length;
+  if (!layers.length) {
+    hint.hidden = true;
+    return;
+  }
+  const texture = cleanTexture(layers[0].tcgTexture);
+  const listed = (assets.index.textures || []).map((item) => ({ path: item.path, name: item.name }));
+  const options = [new Option('None', '')];
+  for (const item of listed) options.push(new Option(item.name, item.path));
+  const current = texture ? texture.path || '' : '';
+  if (texture && !listed.some((item) => item.path === current)) {
+    const name = current ? current.split('/').pop() : 'embedded picture';
+    options.push(new Option(textureShown(texture) ? name : `${name} (missing)`, current));
+  }
+  const key = options.map((o) => `${o.value}=${o.text}`).join('|');
+  if (select.dataset.options !== key) {
+    select.replaceChildren(...options);
+    select.dataset.options = key;
+  }
+  select.value = current;
+  const scale = el('pTextureScale');
+  scale.disabled = !texture;
+  if (document.activeElement !== scale) setVal('pTextureScale', texture ? texture.scale : 100);
+  if (texture && !textureShown(texture)) {
+    hint.textContent = `${current || 'The embedded texture'} cannot be loaded, so the fill is drawn instead.`;
+    hint.hidden = false;
+  } else if (!listed.length && !texture) {
+    hint.textContent = 'Put pictures in workspace/assets/textures to tile them through the fill.';
+    hint.hidden = false;
+  } else {
+    hint.hidden = true;
+  }
 }
 
 /* --------------------------------------------------------------- stroke -- */
@@ -1010,6 +1109,7 @@ export function sync() {
     showAlpha('gradBAlpha', colors.alphaB);
     setVal('gradAngle', colors.angle);
     setText('gradAngleVal', `${colors.angle}°`);
+    syncTexture(objs);
 
     /* stroke */
     setVal('pStroke', toHex(obj.stroke, '#000000'));

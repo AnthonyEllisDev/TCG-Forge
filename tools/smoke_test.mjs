@@ -13288,6 +13288,311 @@ try {
     JSON.stringify({ placeEditAt, placeEdit }));
   await pagesFresh();
 
+  /* ---- 0.43.0: texture fills; arcs and heights of placed words -------- */
+  // Arcing words placed at the bottom of their box moved them up by half
+  // the room: the ends were kept as if the words filled the box.
+  await pagesFresh();
+  const placeFixEnds = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+    rules.set({ text: 'Draw a card.' });
+    editor.setTextPlace(rules, 'bottom');
+    const flat = { end: rules.top + rules.height, room: rules._placeRoom };
+    editor.setTextArc(rules, 40);
+    const arced = { end: rules.top + rules.height, room: rules._placeRoom };
+    editor.setTextArc(rules, 0);
+    const back = { end: rules.top + rules.height, room: rules._placeRoom };
+    return { flat, arced, back };
+  });
+  check('arcing words placed at the bottom of their box keeps their ends where they were',
+    placeFixEnds.flat.room > 100 && placeFixEnds.arced.room === 0
+      && Math.abs(placeFixEnds.arced.end - placeFixEnds.flat.end) < 1
+      && Math.abs(placeFixEnds.back.end - placeFixEnds.flat.end) < 1,
+    JSON.stringify(placeFixEnds));
+
+  // On a layer a card changes for itself, the arc moved the card's copy and
+  // the layout's by different amounts once the words had room: a card that
+  // changed nothing drew its words 90 px from every other card's.
+  await tableSetup();
+  const placeFixOwn = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const rules = () => editor.objects().find((o) => o.tcgSlot === 'rules');
+    const out = {};
+    try {
+      editor.setTextPlace(rules(), 'middle');
+      c.setOverride(rules(), true);
+      out.before = rules().top - rules().tcgBase.top;
+      editor.setTextArc(rules(), 40);
+      out.after = rules().top - rules().tcgBase.top;
+      out.ownTop = rules().top;
+      await c.switchCard(0);
+      out.otherTop = rules().top;
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  });
+  check('arcing placed words on a card\'s own layer moves the layout with it',
+    !placeFixOwn.error && Math.abs(placeFixOwn.before) < 0.5 && Math.abs(placeFixOwn.after) < 0.5
+      && Math.abs(placeFixOwn.ownTop - placeFixOwn.otherTop) < 0.5,
+    JSON.stringify(placeFixOwn));
+
+  // A height typed in Properties on a card's own text box changed the box
+  // on every card: the auto-fit box was the layout's even there.
+  await tableSetup();
+  const placeFixHeightFit = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const rules = editor.objects().find((o) => o.tcgSlot === 'rules');
+    editor.select(rules);
+    editor.emitSelection();
+    return rules.tcgFitHeight;
+  });
+  await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    c.setOverride(editor.objects().find((o) => o.tcgSlot === 'rules'), true);
+  });
+  await page.waitForTimeout(200);
+  await page.fill('#pH', '120');
+  await page.waitForTimeout(500);
+  const placeFixHeight = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const rules = () => editor.objects().find((o) => o.tcgSlot === 'rules');
+    const out = {};
+    try {
+      out.own = rules().tcgFitHeight;
+      editor.canvas.discardActiveObject();
+      await c.switchCard(0);
+      out.other = rules().tcgFitHeight;
+      out.record = Object.values(c.cardList()[1].overrides || {})[0]?.tcgFitHeight;
+      await c.switchCard(1);
+      out.back = rules().tcgFitHeight;
+      c.setOverride(rules(), false);
+      out.reset = rules().tcgFitHeight;
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  });
+  check('a height typed for a card\'s own text box is that card\'s alone',
+    !placeFixHeight.error && placeFixHeightFit === 210 && placeFixHeight.own === 120
+      && placeFixHeight.other === 210 && placeFixHeight.record === 120 && placeFixHeight.back === 120
+      && placeFixHeight.reset === 210,
+    JSON.stringify({ placeFixHeightFit, placeFixHeight }));
+  await pagesFresh();
+
+  // A picture whose colour says where in it a point is: a 20 px tile, red on
+  // its left half and blue on its right.
+  const texStripes = `assets/textures/smoke-stripes-${Date.now()}.svg`;
+  const texFreshPath = `assets/textures/smoke-fresh-${Date.now()}.svg`;
+  const texStripeSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">'
+    + '<rect width="10" height="20" fill="#ff0000"/><rect x="10" width="10" height="20" fill="#0000ff"/></svg>';
+  await page.evaluate(async ({ a, b, svg }) => {
+    const { api } = window.TCGForge;
+    await api.writeText(a, svg);
+    await api.writeText(b, svg);
+  }, { a: texStripes, b: texFreshPath, svg: texStripeSvg });
+
+  // The tile is drawn through a green box on the card, in every picture of
+  // the card, at its size; the fill stays green underneath, and comes back
+  // when the texture goes.
+  const texPaint = await page.evaluate(async (path) => {
+    const { editor } = window.TCGForge;
+    const o = await import('/js/core/objects.js');
+    const tx = await import('/js/core/texture.js');
+    const cards = await import('/js/core/cards.js');
+    const pixel = async (url, x, y) => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(x, y, 1, 1).data;
+      return d[0] > 180 && d[1] < 80 && d[2] < 80 ? 'red' : d[2] > 180 && d[0] < 80 && d[1] < 80 ? 'blue'
+        : d[1] > 180 && d[0] < 80 && d[2] < 80 ? 'green' : `${d[0]},${d[1]},${d[2]}`;
+    };
+    const read = async () => {
+      const [url] = await cards.renderCards({ multiplier: 1 });
+      return [await pixel(url, 105, 150), await pixel(url, 115, 150), await pixel(url, 125, 150)].join(' ');
+    };
+    // Every render puts the canvas back from a copy: find the layer again.
+    const box = () => editor.objects().find((x) => x.tcgName === 'Smoke tile');
+    const out = {};
+    try {
+      editor.canvas.add(o.makeRect({ left: 100, top: 100, width: 200, height: 100, fill: '#00ff00', strokeWidth: 0, tcgName: 'Smoke tile' }));
+      out.plain = await read();
+      out.loaded = !!(await tx.loadTexture({ path }));
+      out.set = editor.setTexture(box(), { path, scale: 100 });
+      out.tiled = await read();
+      editor.setTexture(box(), { path, scale: 200 });
+      out.doubled = await read();
+      out.fill = box().fill;
+      out.saved = JSON.stringify(editor.toJSON().objects.find((x) => x.tcgName === 'Smoke tile').tcgTexture);
+      editor.setTexture(box(), null);
+      out.gone = await read();
+      out.image = editor.setTexture(editor.objects().find((x) => x.type === 'image'), { path });
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  }, texStripes);
+  check('a texture is tiled through a layer\'s fill in every picture of the card, at its size',
+    !texPaint.error && texPaint.plain === 'green green green' && texPaint.loaded && texPaint.set
+      && texPaint.tiled === 'red blue red' && texPaint.doubled === 'red red blue' && texPaint.fill === '#00ff00'
+      && texPaint.saved === JSON.stringify({ path: texStripes, scale: 200 }) && texPaint.gone === 'green green green'
+      && texPaint.image === false,
+    JSON.stringify(texPaint));
+
+  // A layout loaded with a texture nothing has drawn yet — an opened project,
+  // a batch row, an undo — is drawn with it at once, not with the fill.
+  const texFresh = await page.evaluate(async (path) => {
+    const { editor } = window.TCGForge;
+    const out = {};
+    try {
+      const json = editor.toJSON();
+      const box = json.objects.find((x) => x.tcgName === 'Smoke tile');
+      box.tcgTexture = { path, scale: 100 };
+      await editor.loadJSON(json);
+      const url = editor.toDataURL({ multiplier: 1 });
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      out.left = Array.from(g.getImageData(105, 150, 1, 1).data.slice(0, 3)).join(',');
+      out.right = Array.from(g.getImageData(115, 150, 1, 1).data.slice(0, 3)).join(',');
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  }, texFreshPath);
+  check('a layout opened with a texture not yet loaded is drawn with it from the first picture',
+    !texFresh.error && texFresh.left === '255,0,0' && texFresh.right === '0,0,255', JSON.stringify(texFresh));
+
+  // Saved by path, or with the picture inside when images are embedded; an
+  // embedded texture still draws after its file has gone, and a texture with
+  // no picture at all opens with the fill and says so.
+  const texGone = `assets/textures/smoke-gone-${Date.now()}.svg`;
+  const texSaved = await page.evaluate(async ({ path, gone }) => {
+    const { editor } = window.TCGForge;
+    const p = await import('/js/core/project.js');
+    const pixel = () => {
+      const zoom = editor.canvas.getZoom();
+      const vt = editor.canvas.viewportTransform;
+      const g = editor.canvas.toCanvasElement(1 / zoom).getContext('2d');
+      return Array.from(g.getImageData(Math.round(105 + vt[4] / zoom), Math.round(150 + vt[5] / zoom), 1, 1).data.slice(0, 3)).join(',');
+    };
+    const tile = () => editor.objects().find((x) => x.tcgName === 'Smoke tile');
+    const out = {};
+    try {
+      editor.setTexture(tile(), { path, scale: 100 });
+      const plain = await p.serializeProject({ embed: false });
+      out.plain = plain.canvas.objects.find((x) => x.tcgName === 'Smoke tile').tcgTexture;
+      const embedded = await p.serializeProject({ embed: true });
+      const texture = embedded.canvas.objects.find((x) => x.tcgName === 'Smoke tile').tcgTexture;
+      out.embedded = { path: texture.path, data: String(texture.data).slice(0, 26) };
+      texture.path = gone;
+      await p.openProjectData(embedded);
+      editor.canvas.renderAll();
+      out.fromData = pixel();
+      const lost = await p.serializeProject({ embed: false });
+      lost.canvas.objects.find((x) => x.tcgName === 'Smoke tile').tcgTexture = { path: gone, scale: 100 };
+      await p.openProjectData(lost);
+      editor.canvas.renderAll();
+      out.lost = pixel();
+      editor.select(tile());
+      editor.emitSelection();
+      await new Promise((r) => setTimeout(r, 100));
+      out.hint = document.getElementById('pTextureHint').checkVisibility() ? document.getElementById('pTextureHint').textContent : null;
+      out.option = document.getElementById('pTexture').selectedOptions[0]?.textContent;
+      editor.canvas.discardActiveObject();
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  }, { path: texStripes, gone: texGone });
+  check('a texture is saved by path, or inside the file with embedded images, and a missing one draws the fill',
+    !texSaved.error && JSON.stringify(texSaved.plain) === JSON.stringify({ path: texStripes, scale: 100 })
+      && texSaved.embedded.path === texStripes && texSaved.embedded.data === 'data:image/svg+xml;base64,'
+      && texSaved.fromData === '255,0,0' && texSaved.lost === '0,255,0'
+      && /cannot be loaded/.test(texSaved.hint || '') && /\(missing\)$/.test(texSaved.option || ''),
+    JSON.stringify(texSaved));
+
+  // Properties offers the pictures in assets/textures, sets one through the
+  // list and its size through the box (each an undo step), copy style takes
+  // it along, and a picture layer has no texture row.
+  await pagesFresh();
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const title = editor.objects().find((o) => o.tcgSlot === 'title');
+    editor.select(title);
+    editor.emitSelection();
+  });
+  await page.waitForTimeout(200);
+  const texUiBefore = await page.evaluate(() => ({
+    shown: document.getElementById('pTexture').checkVisibility(),
+    options: [...document.getElementById('pTexture').options].map((o) => o.value),
+    scaleOff: document.getElementById('pTextureScale').disabled,
+  }));
+  await page.selectOption('#pTexture', 'assets/textures/gold-leaf.svg');
+  await page.waitForTimeout(600);
+  await page.fill('#pTextureScale', '50');
+  await page.waitForTimeout(600);
+  const texUiChosen = await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const title = editor.objects().find((o) => o.tcgSlot === 'title');
+    return { texture: title.tcgTexture, scaleOn: !document.getElementById('pTextureScale').disabled };
+  });
+  await page.evaluate(() => window.TCGForge.editor.canvas.discardActiveObject());
+  await page.screenshot({ path: 'smoke-texture-fill.png' });
+  const texUiAfter = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const { history } = await import('/js/core/history.js');
+    const ls = await import('/js/core/layerStyle.js');
+    const title = () => editor.objects().find((o) => o.tcgSlot === 'title');
+    const out = {};
+    try {
+      await history.undo();
+      out.undoScale = title().tcgTexture?.scale;
+      await history.undo();
+      out.undoTexture = title().tcgTexture ?? null;
+      await history.redo();
+      await history.redo();
+      out.redone = title().tcgTexture?.scale;
+      editor.select(title());
+      ls.copyStyle();
+      const type = editor.objects().find((o) => o.tcgSlot === 'type');
+      editor.select(type);
+      ls.pasteStyle();
+      out.pasted = editor.objects().find((o) => o.tcgSlot === 'type').tcgTexture;
+      editor.select(editor.objects().find((o) => o.type === 'image'));
+      editor.emitSelection();
+      out.onArt = document.getElementById('pTexture').checkVisibility();
+      editor.canvas.discardActiveObject();
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  });
+  check('Properties tiles a picture from assets/textures through the fill, at a typed size',
+    texUiBefore.shown && texUiBefore.scaleOff && texUiBefore.options[0] === ''
+      && texUiBefore.options.includes('assets/textures/gold-leaf.svg') && texUiBefore.options.includes('assets/textures/stone.svg')
+      && texUiChosen.texture?.path === 'assets/textures/gold-leaf.svg' && texUiChosen.texture?.scale === 50 && texUiChosen.scaleOn
+      && !texUiAfter.error && texUiAfter.undoScale === 100 && texUiAfter.undoTexture === null && texUiAfter.redone === 50
+      && texUiAfter.pasted?.path === 'assets/textures/gold-leaf.svg' && texUiAfter.onArt === false,
+    JSON.stringify({ texUiBefore, texUiChosen, texUiAfter }));
+  await page.evaluate(async (paths) => {
+    const { api } = window.TCGForge;
+    for (const path of paths) await api.trash(path).catch(() => {});
+  }, [texStripes, texFreshPath]);
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

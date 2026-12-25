@@ -129,6 +129,54 @@ def texture_hatch(color="#ffffff"):
 """
 
 
+def texture_gold_leaf():
+    # A tile, not a card: a few warm bands down its height, the same colour at
+    # the top and the bottom so it repeats without a seam, and a grain of
+    # flecks kept clear of the edges for the same reason.
+    import random
+
+    random.seed(11)
+    flecks = []
+    for _ in range(70):
+        x = round(random.uniform(4, 156), 1)
+        y = round(random.uniform(4, 156), 1)
+        r = random.choice([0.6, 0.9, 1.2])
+        colour = random.choice(["#fff4c2", "#8a5a10"])
+        o = round(random.uniform(0.25, 0.6), 2)
+        flecks.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{colour}" opacity="{o}"/>')
+    return f"""
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <defs><linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#a8781a"/><stop offset="0.22" stop-color="#f6dc84"/>
+    <stop offset="0.42" stop-color="#c4932a"/><stop offset="0.68" stop-color="#fbe7a1"/>
+    <stop offset="0.86" stop-color="#c08a22"/><stop offset="1" stop-color="#a8781a"/>
+  </linearGradient></defs>
+  <rect width="160" height="160" fill="url(#sheen)"/>
+  {''.join(flecks)}
+</svg>
+"""
+
+
+def texture_stone():
+    import random
+
+    random.seed(13)
+    specks = []
+    for _ in range(120):
+        x = round(random.uniform(3, 125), 1)
+        y = round(random.uniform(3, 125), 1)
+        r = round(random.uniform(0.6, 2.4), 1)
+        colour = random.choice(["#4b4e57", "#5c5f68", "#a3a6ad", "#b8bbc1"])
+        o = round(random.uniform(0.3, 0.75), 2)
+        specks.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{colour}" opacity="{o}"/>')
+    return f"""
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect width="128" height="128" fill="#7d8089"/>
+  {''.join(specks)}
+</svg>
+"""
+
+
 ICONS = {
     "element-fire": ('#ff6b35', 'M32 4c6 12 18 16 18 30a18 18 0 11-36 0C14 22 26 18 32 4z'),
     "element-water": ('#3aa0ff', 'M32 5c10 14 19 22 19 32a19 19 0 11-38 0C13 27 22 19 32 5z'),
@@ -169,6 +217,8 @@ def main():
 
     write("textures", "hatch-light", texture_hatch("#ffffff"))
     write("textures", "hatch-dark", texture_hatch("#000000"))
+    write("textures", "gold-leaf", texture_gold_leaf())
+    write("textures", "stone", texture_stone())
 
     for name, (color, path) in ICONS.items():
         filled = name not in ("element-air", "element-light")

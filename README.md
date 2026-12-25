@@ -51,8 +51,10 @@ each other or to a key layer that stays put, give several layers one layer's
 width or height, and distribute them — a row of cost pips, a column of stat
 icons — with equal gaps or a gap you type, measured from the key. Rulers and
 guides you pull from them line things up across a whole set, and are saved
-with the layout. Copy one layer's style — fill, outline, shadow, font — and
-paste it onto others. Mark a layer *Not printed* and it stays on screen while
+with the layout. Fill text and shapes with a colour, a gradient or a picture
+tiled from your textures folder — a title in gold leaf, a plate in stone.
+Copy one layer's style — fill, outline, shadow, font — and paste it onto
+others. Mark a layer *Not printed* and it stays on screen while
 you work — a print shop's template overlay, a sketch to trace — and out of
 every export and sheet (see [`docs/LAYOUT.md`](docs/LAYOUT.md)). A picture
 stretched past its own pixels is named before it prints soft, with how many
@@ -251,7 +253,7 @@ template…**. Your slots become that template's form fields.
 | --- | --- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the app is put together, module by module |
 | [`docs/TEMPLATES.md`](docs/TEMPLATES.md) | Template and project file format, slot system |
-| [`docs/LAYOUT.md`](docs/LAYOUT.md) | Aligning, matching sizes and distributing layers; rulers and guides; layers that are not printed |
+| [`docs/LAYOUT.md`](docs/LAYOUT.md) | Aligning, matching sizes and distributing layers; texture fills; rulers and guides; layers that are not printed |
 | [`docs/CARDS.md`](docs/CARDS.md) | Multi-card projects: one layout, a list of cards |
 | [`docs/BATCH.md`](docs/BATCH.md) | Generating a whole set from a spreadsheet |
 | [`docs/PRINT.md`](docs/PRINT.md) | Laying cards out on a printable page |

@@ -11,6 +11,7 @@ import { history } from './history.js';
 import { forEachImageJSON, standInForMissingArt, toLayoutJSON } from './objects.js';
 import { bleedPixels, mirrorBleed } from './bleed.js';
 import { maskFileName, toMask } from './finish.js';
+import { cleanTexture, dropTextureCopies, texturedJSON } from './texture.js';
 import { cardForFile, cleanGuides, noGuides } from './guides.js';
 import { isSettled, loadCards, resetCards, serializeCards, settled, slotKinds } from './cards.js';
 import { downloadText, downloadURL, slugify } from '../util/dom.js';
@@ -51,8 +52,10 @@ export async function serializeProject({ embed = state.settings.embedImages, onl
     const imageSlots = [...slotKinds()].filter(([, kind]) => kind === 'image').map(([slot]) => slot);
     await embedImageSources(canvas);
     await embedCardImages(cards, imageSlots);
+    await embedTextures(canvas);
   } else {
     dereferenceImages(canvas);
+    dropTextureCopies(canvas);
   }
   return project;
 }
@@ -98,6 +101,24 @@ async function embedCardImages(cards, imageSlots) {
       } catch (err) {
         console.warn('[project] could not embed image', value, err);
       }
+    }
+  }
+}
+
+/** A texture's picture carried in the file, as images are when embedding. */
+async function embedTextures(canvasJSON) {
+  for (const obj of texturedJSON(canvasJSON)) {
+    const texture = cleanTexture(obj.tcgTexture);
+    obj.tcgTexture = texture;
+    if (!texture || texture.data) continue;
+    try {
+      const res = await fetch(api.fileURL(texture.path));
+      if (!res.ok) throw new Error(`${res.status}`);
+      const data = await blobToDataURL(await res.blob());
+      // An error page or a non-picture would not load as a texture anyway.
+      if (String(data).startsWith('data:image/')) texture.data = data;
+    } catch (err) {
+      console.warn('[project] could not embed texture', texture.path, err);
     }
   }
 }

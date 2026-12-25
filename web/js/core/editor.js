@@ -9,7 +9,8 @@ import { clamp, round, uid } from '../util/dom.js';
 import { state } from './state.js';
 import { collapseIcons, expandIcons } from './icons.js';
 import { arcGeometry, cleanArc, textHeightOf } from './arc.js';
-import { cleanPlace } from './textPlace.js';
+import { cleanPlace, wordsDrop } from './textPlace.js';
+import { canTexture, cleanTexture, texturesReady } from './texture.js';
 import { plainText } from './markup.js';
 import { FINISHES, cleanFinish } from './finish.js';
 import { alphaOf, cropToBox, refitGradient, withAlpha } from './effects.js';
@@ -1147,6 +1148,25 @@ class Editor {
   }
 
   /**
+   * Tile a picture through a layer's fill (core/texture.js), or `null` for
+   * none. Layout, like the fill under it. The picture is loaded first by the
+   * caller (texture.loadTexture), so the layer is never drawn waiting for it.
+   * Returns whether anything changed; the caller records the undo step.
+   */
+  setTexture(obj, texture) {
+    if (!canTexture(obj)) return false;
+    const value = cleanTexture(texture);
+    const now = cleanTexture(obj.tcgTexture);
+    if (now?.path === value?.path && now?.scale === value?.scale && now?.data === value?.data) return false;
+    obj.set('tcgTexture', value);
+    // A custom property does not mark the cached drawing stale on its own.
+    obj.dirty = true;
+    if (obj.group) obj.group.dirty = true;
+    this.canvas?.requestRenderAll();
+    return true;
+  }
+
+  /**
    * Measure a text layer again after one of its box settings changed, so the
    * room kept around its words follows (auto-fit turned off leaves none).
    */
@@ -1257,11 +1277,15 @@ class Editor {
     // from them, as a line pulled into a curve would: an arch grows upwards, a
     // smile downwards. The ends sit half the bend below (or above) the centre
     // — in the layer's own units, so a box scaled by its handles moves by the
-    // scaled bend, and a flipped one the other way.
-    const endsOff = (o) => Math.sign(cleanArc(o.tcgArc)) * (o._arcSag || 0) / 2
+    // scaled bend, and a flipped one the other way. Words placed lower in
+    // their box sit below its centre by their drop, which the arc takes away
+    // (arced words fill their box), so that counts as well.
+    const endsOff = (o) => (Math.sign(cleanArc(o.tcgArc)) * (o._arcSag || 0) / 2 + wordsDrop(o))
       * (o.scaleY || 1) * (o.flipY ? -1 : 1);
     const before = endsOff(obj);
     const oldArc = obj.tcgArc;
+    const roomBefore = obj._placeRoom || 0;
+    const dropBefore = wordsDrop(obj);
     const centre = obj.getCenterPoint();
     obj.set('tcgArc', arc || undefined);
     obj.initDimensions();
@@ -1275,18 +1299,22 @@ class Editor {
     // The arc is the layout's, not the card's: on a layer this card changes
     // for itself, the move above went into the card's own copy, so the
     // layout's place moves too — by its own bend, from its own width — or
-    // every other card's words would shift by the whole bend.
+    // every other card's words would shift by the whole bend. The room words
+    // are placed in is the card's, read from the layer: the layout's box is the
+    // same box until the card changes its width or height.
     const layout = obj.tcgBase;
     if (layout && Number.isFinite(layout.left) && Number.isFinite(layout.top)) {
       const width = layout.width ?? obj.width;
       const scale = (layout.scaleY ?? obj.scaleY ?? 1) * (obj.flipY ? -1 : 1);
       const sag = (deg) => arcGeometry(width, deg).sag;
-      const off = (deg) => Math.sign(deg) * sag(deg) / 2 * scale;
+      const off = (deg, drop) => (Math.sign(deg) * sag(deg) / 2 + drop) * scale;
       // The layout holds the box's corner (its origin), not its centre, and
-      // the box grows by the change in bend around the centre.
-      const grown = (sag(arc) - sag(cleanArc(oldArc))) * Math.abs(scale);
+      // the box grows by the change in bend, less the room the arc took,
+      // around the centre.
+      const grown = (sag(arc) - sag(cleanArc(oldArc)) + (obj._placeRoom || 0) - roomBefore)
+        * Math.abs(scale);
       const pull = { top: -0.5, bottom: 0.5 }[obj.originY] || 0;
-      const moved = off(cleanArc(oldArc)) - off(arc) + pull * grown;
+      const moved = off(cleanArc(oldArc), dropBefore) - off(arc, wordsDrop(obj)) + pull * grown;
       const tilt = fabric.util.degreesToRadians(layout.angle ?? obj.angle ?? 0);
       layout.left -= Math.sin(tilt) * moved;
       layout.top += Math.cos(tilt) * moved;
@@ -1434,6 +1462,19 @@ class Editor {
     return !!this.canvas?._currentTransform;
   }
 
+  /** Mark textured layers (and the groups holding them) to be drawn again. */
+  markTextured(list) {
+    let any = false;
+    for (const obj of list || []) {
+      const inside = obj._objects ? this.markTextured(obj._objects) : false;
+      if (obj.tcgTexture || inside) {
+        obj.dirty = true;
+        any = true;
+      }
+    }
+    return any;
+  }
+
   /* --------------------------------------------------------- serialisation */
 
   toJSON() {
@@ -1444,6 +1485,10 @@ class Editor {
     this.suspendEvents = true;
     try {
       await this.canvas.loadFromJSON(json);
+      // Drawn from the first frame with their textures, so nothing — an
+      // export, a batch row — catches the plain fill under them.
+      await texturesReady(this.canvas.getObjects());
+      this.markTextured(this.canvas.getObjects());
       this.canvas.getObjects().forEach((o) => styleObject(o));
       uniqueIds(this.canvas.getObjects());
       // A file written by hand, or by an older version, may not agree with

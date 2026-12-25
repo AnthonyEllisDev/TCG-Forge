@@ -95,6 +95,7 @@ web/
     │   ├── icons.js    icons in text: reads icon fonts, {name} tokens
     │   ├── arc.js      arced text: the angle, its curve, and Fabric's text-on-path
     │   ├── textPlace.js words placed at the top, middle or bottom of their box
+    │   ├── texture.js  a picture tiled through a layer's fill, drawn in place of it
     │   ├── markup.js   <b>/<i> tags in text: bold and italic words, drawn not stored
     │   ├── templates.js template load/save and the slot system
     │   ├── cards.js    multi-card projects: the card list and switching
@@ -176,6 +177,7 @@ Fabric serialises its own properties. TCG Forge adds a small set, listed in
 | `tcgAutoFit`, `tcgFitHeight`, `tcgFitSize` | auto-shrinking text |
 | `tcgFitMin` | the smallest size auto-fit may shrink a layer to (6 px when absent); words that do not fit at it are reported, not shrunk further |
 | `tcgVAlign` | on an auto-fitted text box: `"middle"` or `"bottom"` places its words in the box (absent is the top) |
+| `tcgTexture` | on a text or shape layer: `{path, scale}` (and `data` when images are embedded) — a picture tiled through the fill, drawn in place of it |
 | `tcgUppercase` | force uppercase on field updates |
 | `tcgClip` | clip this layer to the card rectangle |
 | `tcgCardClip` | marks the clipPath `tcgClip` installed, so it can be removed again |
@@ -271,7 +273,30 @@ as the bend, so auto-fit, overflow reporting and the Properties Height box
 measure the words. `editor.setTextPlace()` sets it;
 `editor.measureText()` re-measures after a box setting changes (auto-fit
 turned off drops the room). It is layout: not an override key, not pasted
-by *Paste style* (the auto-fit box never is).
+by *Paste style* (the auto-fit box never is). Anything that keeps the words
+where they are while the room comes or goes moves the box by the change in
+`wordsDrop()` (how far the words' middle sits below the box's): arcing does,
+for the card's own copy and for the layout's place.
+
+Texture fills (`tcgTexture`, 0.43.0, `docs/LAYOUT.md#texture-fills`) are drawn,
+not stored in the fill. `core/texture.js` wraps
+`FabricObject.prototype.render()`: for a layer whose texture has loaded it
+swaps `fill` for a `fabric.Pattern` of the picture for the length of the draw
+and puts the fill back, so everything that reads `fill` outside drawing —
+Properties, a card's own colour, copy style, finish masks — sees the colour,
+and the colour is what is drawn while the picture is missing. The size is set
+on the browser's own `CanvasPattern` (`setTransform`) rather than as Fabric's
+`patternTransform`, which on text makes Fabric paint the whole box into a new
+canvas for every character. Pictures are loaded once per source into a canvas
+kept at twice their size (up to 1024 px), so an export at twice the card's
+size draws a drawn texture crisp. `editor.loadJSON()` awaits
+`texturesReady()` for every layer it loaded, so a project, a template, an undo
+step, a batch row and a card render are drawn with their textures from the
+first picture; a texture that fails is passed over. Properties loads the
+picture before calling `editor.setTexture()`. Saving with *Embed images* adds
+the picture to `tcgTexture` as `data`; saving without it, and saving a
+template, drops `data` wherever there is a path (`dropTextureCopies()`), as
+images go back to their paths.
 
 **Bold and italic words** (`<b>…</b>`, `<i>…</i>`, 0.25.0,
 `docs/TEMPLATES.md#bold-and-italic-words`) follow the icon colours' pattern:
@@ -546,7 +571,9 @@ would carry its words across.
 
 **A card can change a layer for itself** (0.11.0). `setOverride(obj, true)`
 parks the layout's values for `OVERRIDE_KEYS` (`left`, `top`, `scaleX`,
-`scaleY`, `angle`, `opacity`, and `fill` when it is a plain colour) on the layer
+`scaleY`, `width` and `height` as `overrideKeysFor()` allows, a text box's
+auto-fit `tcgFitHeight` (0.43.0) when it has one, `angle`, `opacity`, and
+`fill` when it is a plain colour) on the layer
 as `tcgBase`; the live layer is then the card's version, and editing it edits
 only that card. `syncActive()` writes the differences into the card's record as
 `overrides: { <tcgId>: {left: 130, …} }`; `showOverrides()` puts every layer

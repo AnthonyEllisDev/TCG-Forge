@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.43.0 — texture fills
+
+- **A picture can be tiled through a layer's fill.** A title in gold leaf, a
+  stats plate in stone: *Properties → Fill → Texture* lists the pictures in
+  `workspace/assets/textures` and tiles the chosen one through a text or
+  shape layer wherever its fill would paint, at a size typed as a percentage
+  of the picture's own. The words stay live — every card's own title,
+  auto-fitted, arced — and the texture is drawn in every export, batch run,
+  sheet and strip tile. The fill colour underneath is kept and drawn while the
+  picture cannot be found, so a moved texture never stops a project opening.
+  Projects saved with *Embed images* carry the texture inside the file, and
+  *Copy style* takes it along with the fill. Two tileable samples ship with
+  the pack: `gold-leaf` and `stone`. See
+  [`docs/LAYOUT.md`](docs/LAYOUT.md#texture-fills).
+
+### Fixed
+
+- **Arcing words placed at the bottom of their box** moved them up by half
+  the spare room; the ends of the words now stay where they were.
+- **Arcing placed words on a layer marked *Only on this card*** moved that
+  card's copy and the layout's by different amounts, so the card drew its
+  words up to 90 px away from every other card's though it had changed
+  nothing.
+- **A height typed in Properties for a text box marked *Only on this card***
+  changed the box on every card. A text box's auto-fit box is now one of the
+  things a card can change for itself, like its width, and *Reset to layout*
+  fits the words to the layout's box again.
+
 ## 0.42.0 — words placed in their box
 
 - **Short words can sit in the middle or at the bottom of their box.** A

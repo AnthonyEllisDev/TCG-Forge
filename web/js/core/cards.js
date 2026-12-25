@@ -448,6 +448,8 @@ function cleanPatch(patch) {
     if (key === 'fill') {
       if (typeof value === 'string') out.fill = value;
       else if (plainGradient(value)) out.fill = JSON.parse(JSON.stringify(value));
+    } else if (key === 'tcgFitHeight') {
+      if (Number.isFinite(value) && value > 0) out[key] = value;
     } else if (Number.isFinite(value)) out[key] = value;
   }
   return out;
@@ -529,6 +531,9 @@ export function setOverride(obj, on) {
     obj.set('tcgBase', layoutValues(obj));
   } else if (!revertToLayout(obj)) {
     return false;
+  } else if (obj.tcgAutoFit) {
+    // Back at the layout's width and box, the words are fitted to those.
+    editor.autoFitText(obj);
   }
   editor.canvas.requestRenderAll();
   editor.touch();

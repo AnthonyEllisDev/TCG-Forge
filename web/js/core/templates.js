@@ -27,6 +27,7 @@ import { expandIcons } from './icons.js';
 import { cardForFile, cleanGuides } from './guides.js';
 import { isSettled, resetCards, settled } from './cards.js';
 import { slugify } from '../util/dom.js';
+import { dropTextureCopies } from './texture.js';
 
 export const TEMPLATE_FORMAT = 'tcgforge.template';
 
@@ -597,6 +598,7 @@ export function buildTemplate({ name, description = '', author = '', tags = [] }
   // with that card.
   const canvas = toLayoutJSON(editor.toJSON());
   relinkImages(canvas);
+  dropTextureCopies(canvas);
   // The fields as the project declares them — labels, kinds, order — or a
   // saved template would forget what the one it came from said.
   const fields = projectFields();
