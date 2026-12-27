@@ -34,6 +34,16 @@ its **Copies** in the card strip say, unless *Repeat each card by its deck
 quantity* is unticked. Use **Export → Every card in this project** as well when
 the images are wanted on disk; that writes the counts as a `deck.json` too.
 
+**Only the cards the strip filter shows.** While the strip is filtered to part
+of the set (see [`CARDS.md`](CARDS.md#finding-a-card)), *Every card in this
+project* offers this box. Tick it and only those cards are drawn and laid out —
+the three fixed after a playtest, say — each with its own copies and the number
+it has in the whole set. A folder of one back per card still pairs by the
+card's place in the whole set, so card 12 gets back 12 whether or not the
+eleven before it are printed. The choice is read when *Preview* or *Make
+sheets* is pressed and is never on by itself. The tabletop dialog does not
+offer it: a deck sheet is the whole deck.
+
 **Repeat each card by its deck quantity.** A batch run with a quantity column
 leaves a `deck.json` beside its images saying how many of each card the deck
 wants (see [`BATCH.md`](BATCH.md)). The dialog finds it on its own and says so:

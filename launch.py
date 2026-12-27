@@ -40,7 +40,7 @@ from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs, quote, unquote
 
 APP_NAME = "TCG Forge"
-APP_VERSION = "0.43.0"
+APP_VERSION = "0.45.0"
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(ROOT, "web")
@@ -502,6 +502,11 @@ class ForgeHandler(SimpleHTTPRequestHandler):
                 raise ValueError("path is a folder, not a file")
             if os.path.isdir(full):
                 raise ValueError("path is a folder, not a file")
+            # The bin is made on the first trash, so a fresh workspace has no
+            # folder there yet: a file written in its place would turn every
+            # later trash into a failure, and nothing could be deleted.
+            if is_workspace_frame(full):
+                raise ValueError("a workspace folder cannot be written as a file")
             make_folder(os.path.dirname(full))
             if body.get("backup") and os.path.exists(full):
                 shutil.copy2(full, full + ".bak")
@@ -585,7 +590,13 @@ class ForgeHandler(SimpleHTTPRequestHandler):
             if not os.path.exists(full):
                 raise FileNotFoundError(body.get("path"))
             trash = os.path.join(WORKSPACE, ".trash", time.strftime("%Y%m%d"))
-            os.makedirs(trash, exist_ok=True)
+            try:
+                os.makedirs(trash, exist_ok=True)
+            except (FileExistsError, NotADirectoryError):
+                # Something other than a folder holds the bin's name (put
+                # there by hand, or by a server older than this one).
+                raise ValueError("workspace/.trash is not a folder; move that "
+                                 "file away to use the trash again")
             dest = unique_path(trash, os.path.basename(full))
             shutil.move(full, dest)
             return self._send_json({"ok": True, "trashed": rel_path(dest)})

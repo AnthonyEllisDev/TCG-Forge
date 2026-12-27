@@ -18,7 +18,7 @@ import {
   saveProject,
   wouldReplace,
 } from '../core/project.js';
-import { cardList, exportCards } from '../core/cards.js';
+import { cardList, exportCards, matchingCards } from '../core/cards.js';
 import { isRendering } from '../core/batch.js';
 import { bleedPixels } from '../core/bleed.js';
 
@@ -279,10 +279,27 @@ export function openExportDialog() {
     ' Also write a set list page (index.html) showing every card with its text',
   ]);
   setListRow.hidden = everyRow.hidden || !api.online;
+  // Part of the set, when the strip is filtered to it: the cards just fixed,
+  // drawn again into the folder without waiting on the rest. Never by
+  // default — a filter left on must not quietly export half a set.
+  const filterText = $('#cardFilter')?.value || '';
+  const shownCount = matchingCards(filterText)?.length ?? 0;
+  const onlyShown = el('input', { type: 'checkbox', id: 'exportOnlyShown', disabled: true });
+  const onlyShownRow = el('label', { class: 'check' }, [
+    onlyShown,
+    shownCount === 1
+      ? ' Only the card the strip filter shows, under its number in the set'
+      : ` Only the ${shownCount} cards the strip filter shows, under their numbers in the set`,
+  ]);
+  onlyShownRow.hidden = everyRow.hidden || !shownCount || shownCount >= cardCount;
   const syncEvery = () => {
     toWorkspace.disabled = !api.online || everyCard.checked;
-    setList.disabled = !everyCard.checked;
+    onlyShown.disabled = !everyCard.checked;
+    // A set list page is a page of the whole set.
+    setList.disabled = !everyCard.checked || onlyShown.checked;
+    if (setList.disabled) setList.checked = false;
   };
+  on(onlyShown, 'change', syncEvery);
   on(everyCard, 'change', syncEvery);
 
   // Offered only when some layer carries a finish, and then ticked: marking a
@@ -302,6 +319,7 @@ export function openExportDialog() {
     bleedHint,
     el('label', { class: 'check' }, [toWorkspace, api.online ? ' Also save into workspace/exports' : ' Save to workspace (needs the local server)']),
     everyRow,
+    onlyShownRow,
     setListRow,
     masksRow,
     el('p', { class: 'hint', text: 'Print tip: 300 dpi at 2.5 × 3.5 in is 750 × 1050 px. Export at 1× if your card is already sized for print.' }),
@@ -328,7 +346,11 @@ export function openExportDialog() {
             const bleedMm = readBleed(bleed);
             state.set('lastExportBleed', bleedMm);
             if (everyCard.checked) {
+              // Read again as Export is pressed, and kept by id.
+              const shown = !onlyShownRow.hidden && onlyShown.checked ? matchingCards(filterText) : null;
+              const cards = cardList();
               await exportEveryCard({
+                onlyIds: shown ? shown.map((index) => cards[index].id) : null,
                 multiplier: Number(scale.value),
                 format: format.value,
                 transparent: transparent.checked,
@@ -407,8 +429,11 @@ async function exportEveryCard(options) {
   }
   const where = result.rendered[0]?.path?.split('/').slice(0, -1).join('/');
   const failed = result.failed.length ? ` · ${result.failed.length} failed: ${result.failed[0].error}` : '';
+  const which = options.onlyIds
+    ? `${result.rendered.length} of ${result.wanted} filtered cards (${result.total} in the set)`
+    : `${result.rendered.length} of ${result.total} cards`;
   toast(
-    `Exported ${result.rendered.length} of ${result.total} cards${where ? ` to ${where}` : ''}` +
+    `Exported ${which}${where ? ` to ${where}` : ''}` +
       (result.masks.length ? `, ${describeMasks(result.masks.length)} beside them` : '') +
       (result.setListPath ? `, set list page ${result.setListPath}` : '') +
       (options.setList && !result.setListPath ? ' · the set list page could not be written' : '') + failed +

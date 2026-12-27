@@ -13,6 +13,7 @@ import { editor } from './editor.js';
 import { history } from './history.js';
 import {
   CUSTOM_PROPS,
+  detached,
   forEachImageJSON,
   isImageJSON,
   makeArtBox,
@@ -27,7 +28,7 @@ import { expandIcons } from './icons.js';
 import { cardForFile, cleanGuides } from './guides.js';
 import { isSettled, resetCards, settled } from './cards.js';
 import { slugify } from '../util/dom.js';
-import { dropTextureCopies } from './texture.js';
+import { dropTextureCopies, texturesReady } from './texture.js';
 
 export const TEMPLATE_FORMAT = 'tcgforge.template';
 
@@ -296,6 +297,8 @@ export async function clearFieldImage(slot, { shown = false } = {}) {
   let layer;
   if (target.tcgPlaceholder) {
     [layer] = await fabric.util.enlivenObjects([target.tcgPlaceholder]);
+    // Its texture may never have been drawn since the project opened.
+    await texturesReady([layer]);
   } else {
     const box = target.tcgArtBox;
     layer = makeArtBox({
@@ -318,6 +321,8 @@ export async function clearFieldImage(slot, { shown = false } = {}) {
   if (target.tcgNoPrint) layer.set('tcgNoPrint', target.tcgNoPrint);
 
   const canvas = editor.canvas;
+  // A switch or an undo while the box was rebuilt has taken the art away.
+  if (!canvas.getObjects().includes(target)) return false;
   const replace = () => {
     const index = canvas.getObjects().indexOf(target);
     if (canvas.getActiveObject() === target) canvas.discardActiveObject();
@@ -596,7 +601,8 @@ function boundsOf(obj) {
 export function buildTemplate({ name, description = '', author = '', tags = [] }) {
   // A template is a layout: a change the card on screen made for itself stays
   // with that card.
-  const canvas = toLayoutJSON(editor.toJSON());
+  // Detached for the same reason as a project's (project.js).
+  const canvas = toLayoutJSON(detached(editor.toJSON()));
   relinkImages(canvas);
   dropTextureCopies(canvas);
   // The fields as the project declares them — labels, kinds, order — or a

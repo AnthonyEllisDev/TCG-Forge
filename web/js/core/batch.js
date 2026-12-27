@@ -402,6 +402,10 @@ export async function runBatch({
     // Also write a mask per print finish each card's shown layers carry —
     // into a folder of their own beside the cards (core/finish.js).
     finishMasks = false,
+    // Given, only the rows at these indices are drawn. The others still take
+    // their number, their file name and their line in the deck list, so a
+    // part of a set lands in its folder exactly as the whole set would.
+    only = null,
   } = options;
 
   // Same reason as renderRow: never borrow the canvas halfway through a card
@@ -431,6 +435,7 @@ export async function runBatch({
   // identical files with four different numbers in their names.
   const deck = [];
   const uniqueName = uniqueNamer();
+  const wanted = only ? rows.filter((_, index) => only.has(index)).length : rows.length;
   const projectDir = `projects${folderName ? `/${folderName}` : ''}`;
   // What the project folder held before the run, and what the run has
   // written into it since, so a later row never lands on an earlier row's.
@@ -449,7 +454,11 @@ export async function runBatch({
       if (shouldCancel()) break;
       const row = rows[index];
       const name = uniqueName(fillPattern(pattern, row, index));
-      onProgress({ index, total: rows.length, name, status: 'working' });
+      if (only && !only.has(index)) {
+        deck.push({ file: `${name}.${extension}`, qty: qtyColumn ? readQuantity(row[qtyColumn]) : 1 });
+        continue;
+      }
+      onProgress({ index, total: wanted, name, status: 'working' });
 
       try {
         // Each row is a card of a set of rows.length, numbered in row order —
@@ -497,10 +506,10 @@ export async function runBatch({
           projectFiles.written.add(path);
         }
 
-        onProgress({ index, total: rows.length, name, status: 'done', overflow: crowded, soft: blurred });
+        onProgress({ index, total: wanted, name, status: 'done', overflow: crowded, soft: blurred });
       } catch (err) {
         failed.push({ index, name, error: err.message });
-        onProgress({ index, total: rows.length, name, status: 'failed', error: err.message });
+        onProgress({ index, total: wanted, name, status: 'failed', error: err.message });
       }
     }
   } finally {
@@ -527,7 +536,7 @@ export async function runBatch({
     // choosing what the print dialog prints from it — the old cards, in the
     // old counts — so it goes to the trash.
     await trashStaleDeck(rendered[0].path.split('/').slice(0, -1).join('/'));
-  } else if (qtyColumn && deck.length && toWorkspace && api.online && rendered[0]?.path) {
+  } else if (qtyColumn && rendered.length && toWorkspace && api.online && rendered[0]?.path) {
     const folder = rendered[0].path.split('/').slice(0, -1).join('/');
     deckPath = `${folder}/${DECK_FILE}`;
     try {
@@ -538,7 +547,7 @@ export async function runBatch({
     }
   }
 
-  return { rendered, failed, overflow, soft, masks, total: rows.length, deck, deckPath, folder: folderName };
+  return { rendered, failed, overflow, soft, masks, total: rows.length, wanted, deck, deckPath, folder: folderName };
 }
 
 /* A project file a run writes says so, and a later run may write over it.

@@ -153,6 +153,14 @@ it.
   a text or shape layer's fill at a chosen size, drawn everywhere the card is,
   with the fill underneath for when the picture is missing. See
   [`LAYOUT.md`](LAYOUT.md#texture-fills).
+- **Exporting part of a set** (0.44.0) — *Every card* limited to the cards
+  the strip filter shows, each drawn under its number and file name in the
+  whole set, with the deck list still naming every card. See
+  [`CARDS.md`](CARDS.md#only-some-of-the-cards).
+- **Printing part of a set** (0.45.0) — the print dialog's *Every card in
+  this project* limited the same way, each card with its own copies and its
+  own back from a folder of one back per card. See
+  [`PRINT.md`](PRINT.md#1--what-to-print).
 
 ## Next
 

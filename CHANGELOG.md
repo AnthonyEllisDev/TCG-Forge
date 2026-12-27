@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.45.0 — printing part of a set
+
+- **The print dialog can print only the cards the strip filter shows.**
+  Reprinting the three cards fixed after a playtest no longer means a sheet
+  of the whole set: filter the strip to them, open *Print*, choose *Every
+  card in this project* and tick *Only the cards the strip filter shows*.
+  Each card keeps its copies and its number in the set, and a folder of one
+  back per card still gives each printed card its own back — the back that
+  card has in the whole set, not the next one in the folder. As with
+  exporting, it is never the default. See
+  [`docs/PRINT.md`](docs/PRINT.md#1--what-to-print).
+
+### Fixed
+
+- **Saving with *Embed images* changed the picture under placed art.** When a
+  picture layer is itself a field and art is placed over it, an embedded
+  save wrote the picture into the layout on screen as well as into the file,
+  so every later save — embedded or not — carried it inline. Saving and
+  saving as a template now work on a copy of the layers.
+- **A file written where the bin goes broke Trash.** A write naming
+  `.trash` (or a folder inside it, or one of the workspace's own folders)
+  was accepted, and every later trash then failed with a server error, so
+  nothing could be deleted from the app. Such writes are refused, and a
+  bin that is not a folder is reported plainly.
+
+## 0.44.0 — exporting part of a set
+
+- **Only the cards the strip filter shows can be exported.** Three cards fixed
+  after a playtest no longer mean drawing the whole set again: filter the
+  strip to them (`#12`, `has:notes`, `type:sorcery`, …), open *Export*, tick
+  *Every card in this project* and then *Only the cards the strip filter
+  shows*. Each is drawn under the number and file name it has in the whole
+  set, so it replaces its own image in the folder and leaves the others as
+  they are; `deck.json` still names every card, so the print dialog goes on
+  printing the whole deck from that folder. It is never the default — a
+  filter left on does not quietly export half a set — and the set list page,
+  being a page of the whole set, is not written with it. See
+  [`docs/CARDS.md`](docs/CARDS.md#only-some-of-the-cards).
+
+### Fixed
+
+- **A textured art box came back plain** when the picture placed on it was
+  taken out after the project had been opened again: the box kept its
+  texture but drew its fill colour, on screen and in every export, until
+  something else redrew the canvas. *Embed images* also left that texture
+  out of the file. Both now treat the box waiting under a picture like any
+  other layer.
+
 ## 0.43.0 — texture fills
 
 - **A picture can be tiled through a layer's fill.** A title in gold leaf, a

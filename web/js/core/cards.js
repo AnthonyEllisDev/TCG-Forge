@@ -1351,14 +1351,28 @@ function cardRows() {
  *
  * With `setList`, a page showing the set (core/setList.js) is written beside
  * the images, from the same rows the images were drawn from.
+ *
+ * With `onlyIds`, only those cards are drawn, each under the number and file
+ * name it has in the whole set, so it replaces its own image in the folder;
+ * the deck list still names every card. Ids, not places: a card added or
+ * deleted while the export waits must not shift the choice onto another.
+ * A set list page is a page of the whole set, so it is not written then.
  */
 export async function exportCards({
-  multiplier = 2, format = 'png', transparent = false, bleedMm = 0, finishMasks = false, setList = false, onProgress,
+  multiplier = 2, format = 'png', transparent = false, bleedMm = 0, finishMasks = false, setList = false,
+  onlyIds = null, onProgress,
 } = {}) {
   // The rows are read from the card on screen, so art still being placed on
   // it has to land first (runBatch waits too, but only after this read).
   while (!isSettled()) await settled();
   const { rows, mapping } = cardRows();
+  let only = null;
+  if (onlyIds) {
+    const ids = new Set(onlyIds);
+    only = new Set();
+    cardList().forEach((card, index) => { if (ids.has(card.id)) only.add(index); });
+    if (!only.size) throw new Error('none of the chosen cards is in the project any more');
+  }
   const subfolder = slugify(state.project.name, 'cards');
   const result = await runBatch({
     rows,
@@ -1375,9 +1389,10 @@ export async function exportCards({
       toWorkspace: api.online,
       qtyColumn: '_qty',
       prepare: showCardChanges,
+      only,
     },
   });
-  result.setListPath = setList ? await writeSetList(result, rows) : null;
+  result.setListPath = setList && !only ? await writeSetList(result, rows) : null;
   return result;
 }
 
@@ -1433,8 +1448,31 @@ function showCardChanges(row) {
 
 /** Render every card to data URLs, in order, without writing anything. */
 export async function renderCards({ multiplier = 1, squareCorners = false, onProgress } = {}) {
+  return (await drawCards({ multiplier, squareCorners, onProgress })).urls;
+}
+
+/**
+ * Render only the cards with these ids, in set order, each under the number
+ * it has in the whole set. Ids, not places, for the reason `exportCards()`
+ * gives. `picked` is each drawn card's place in the set and `quantities` its
+ * copies, so a caller can pair per-card backs and repeat copies by them.
+ */
+export async function renderCardsByIds({ onlyIds, multiplier = 1, squareCorners = false, onProgress } = {}) {
+  return drawCards({ multiplier, squareCorners, onProgress, onlyIds });
+}
+
+async function drawCards({ multiplier, squareCorners, onProgress, onlyIds = null }) {
   while (!isSettled()) await settled();
   const { rows, mapping } = cardRows();
+  const counts = cardQuantities();
+  let only = null;
+  if (onlyIds) {
+    const ids = new Set(onlyIds);
+    only = new Set();
+    cardList().forEach((card, index) => { if (ids.has(card.id)) only.add(index); });
+    if (!only.size) throw new Error('none of the chosen cards is in the project any more');
+  }
+  const picked = only ? [...only].sort((a, b) => a - b) : rows.map((_, index) => index);
   const urls = [];
   const result = await runBatch({
     rows,
@@ -1446,13 +1484,14 @@ export async function renderCards({ multiplier = 1, squareCorners = false, onPro
       squareCorners,
       sink: (url) => urls.push(url),
       prepare: showCardChanges,
+      only,
     },
   });
   if (result.failed.length) {
     const first = result.failed[0];
     throw new Error(`card ${first.index + 1} could not be drawn: ${first.error}`);
   }
-  return urls;
+  return { urls, picked, quantities: picked.map((index) => counts[index]), total: rows.length };
 }
 
 /* -------------------------------------------------------------- the file -- */

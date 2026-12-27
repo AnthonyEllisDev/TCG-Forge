@@ -7,11 +7,11 @@
  * which borrows the canvas the way a batch run does.
  */
 
-import { downloadURL, el, on, slugify } from '../util/dom.js';
+import { $, downloadURL, el, on, slugify } from '../util/dom.js';
 import { api } from '../core/api.js';
 import { state } from '../core/state.js';
 import { editor } from '../core/editor.js';
-import { cardList, cardQuantities, isSettled, renderCards, settled } from '../core/cards.js';
+import { cardList, cardQuantities, isSettled, matchingCards, renderCardsByIds, settled } from '../core/cards.js';
 import { isRendering } from '../core/batch.js';
 import {
   BACK_MODES,
@@ -165,6 +165,18 @@ export function openPrintDialog() {
   const preview = el('div', { class: 'batch-preview' });
 
   const useQty = el('input', { type: 'checkbox', id: 'printUseQty', checked: true });
+  // Part of the set, when the strip is filtered to it: the cards just fixed,
+  // printed again without the rest. Never by default, as in the export
+  // dialog — a filter left on must not quietly print half a set.
+  const filterText = $('#cardFilter')?.value || '';
+  const shownCount = matchingCards(filterText)?.length ?? 0;
+  const onlyShown = el('input', { type: 'checkbox', id: 'printOnlyShown' });
+  const onlyShownRow = el('label', { class: 'check' }, [
+    onlyShown,
+    shownCount === 1
+      ? ' Only the card the strip filter shows'
+      : ` Only the ${shownCount} cards the strip filter shows`,
+  ]);
   const deckHint = el('p', { class: 'hint', id: 'printDeckHint' });
 
   const folderRow = el('label', { class: 'field' }, [el('span', { text: 'Folder' }), folder]);
@@ -206,19 +218,22 @@ export function openPrintDialog() {
   async function syncDeck() {
     const isFolder = source.value === 'folder';
     const isProject = source.value === 'project';
+    onlyShownRow.hidden = !isProject || !shownCount || shownCount >= cardCount;
     qtyRow.hidden = !isFolder && !isProject;
     deckHint.hidden = !isFolder && !isProject;
     if (isProject) {
       // A project's counts are on its cards, not in a file.
       deckToken += 1;
-      const counts = cardQuantities();
+      const all = cardQuantities();
+      const shown = !onlyShownRow.hidden && onlyShown.checked ? matchingCards(filterText) : null;
+      const counts = shown ? shown.map((index) => all[index]) : all;
       const total = counts.reduce((n, qty) => n + qty, 0);
       const anyCounts = total !== counts.length;
       useQty.disabled = !anyCounts;
       deckHint.textContent = anyCounts
-        ? `This project's cards ask for ${total} copies of ${counts.length} designs. ` +
+        ? `${shown ? 'The cards shown' : "This project's cards"} ask for ${total} copies of ${counts.length} design${counts.length === 1 ? '' : 's'}. ` +
           'Untick to print one of each instead.'
-        : 'Every card in this project is one copy. Set Copies in the card strip to print more of some.';
+        : `Every card ${shown ? 'shown' : 'in this project'} is one copy. Set Copies in the card strip to print more of some.`;
       return;
     }
     // The listing populating the folder select and the user changing it can
@@ -248,6 +263,7 @@ export function openPrintDialog() {
     syncDeck();
     describe();
   });
+  on(onlyShown, 'change', syncDeck);
   on(folder, 'change', () => {
     syncDeck();
     describe();
@@ -354,6 +370,7 @@ export function openPrintDialog() {
         copiesRow,
         folderRow,
       ]),
+      onlyShownRow,
       qtyRow,
       deckHint,
     ]),
@@ -477,16 +494,30 @@ export function openPrintDialog() {
     if (source.value === 'project') {
       // Drawn straight onto the sheet, once per card, without writing a folder
       // first; the cards' copies repeat the drawn images like a deck list's.
-      const counts = cardQuantities();
-      const urls = await renderCards({
+      // Read again as the button is pressed, and kept by id.
+      const shown = !onlyShownRow.hidden && onlyShown.checked ? matchingCards(filterText) : null;
+      const cards = cardList();
+      let drawn = 0;
+      const { urls, picked, quantities, total } = await renderCardsByIds({
+        onlyIds: shown ? shown.map((index) => cards[index].id) : null,
         multiplier,
         squareCorners,
-        onProgress: ({ index, total }) => {
-          status.textContent = `Drawing cards… ${index + 1} / ${total}`;
+        onProgress: ({ status: step, total: wanted }) => {
+          if (step !== 'working') return;
+          drawn += 1;
+          status.textContent = `Drawing cards… ${drawn} / ${wanted}`;
         },
       });
-      const anyCounts = counts.some((qty) => qty !== 1);
-      return { urls, quantities: anyCounts && useQty.checked ? counts : null };
+      const anyCounts = quantities.some((qty) => qty !== 1);
+      return {
+        urls,
+        quantities: anyCounts && useQty.checked ? quantities : null,
+        // A folder of one back per card pairs by the card's place in the
+        // whole set, which part of it no longer is (see run()).
+        picked: shown ? picked : undefined,
+        listed: total,
+        part: shown ? { drawn: urls.length, total } : null,
+      };
     }
     // One render of the current card, reused for every copy: the browser
     // caches the decode, and a data URL costs nothing to repeat. Mid-switch
@@ -562,6 +593,7 @@ export function openPrintDialog() {
       const summary =
         `${pages.length} page${pages.length === 1 ? '' : 's'} · ${urls.length} cards` +
         (designs.quantities ? ` from ${designs.urls.length} designs` : '') +
+        (designs.part ? ` · ${designs.part.drawn} of the ${designs.part.total} in the set` : '') +
         (plan.backMode !== 'duplex' ? ''
           : plan.perCard && plan.backOrder === 'after' ? ' · faces first, then backs'
             : ' · fronts and backs interleaved');

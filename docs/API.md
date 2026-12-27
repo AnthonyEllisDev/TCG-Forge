@@ -98,7 +98,10 @@ All take a JSON body.
 Writes atomically (a temp file of its own, then a rename), so two writes to the
 same path at once cannot trip over each other; a write that fails leaves no
 temp file behind, and a path naming a folder is refused, as is one whose
-folder would have to be made where a file already is (`400`). With `backup: true` an existing
+folder would have to be made where a file already is (`400`). So is a path
+naming one of the workspace's own folders or anything in the bin (`.trash`) —
+the bin is made on the first trash, and a file in its place would make every
+later trash fail. With `backup: true` an existing
 file is copied to `<name>.bak` first. Returns the path and byte count. The text
 is written exactly as sent, UTF-8, with no line-ending translation on any
 platform.

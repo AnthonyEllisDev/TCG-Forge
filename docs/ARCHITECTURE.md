@@ -296,7 +296,12 @@ first picture; a texture that fails is passed over. Properties loads the
 picture before calling `editor.setTexture()`. Saving with *Embed images* adds
 the picture to `tcgTexture` as `data`; saving without it, and saving a
 template, drops `data` wherever there is a path (`dropTextureCopies()`), as
-images go back to their paths.
+images go back to their paths. Both walkers (`texturesIn()`, `texturedJSON()`)
+also go into a placed picture's `tcgPlaceholder`, the box it will put back,
+and `clearFieldImage()` waits for that box's texture before showing it;
+`texturedJSON()` gives the file its own copy of the placeholder first, because
+serialising hands over the live layer's object and the savers rewrite what it
+returns.
 
 **Bold and italic words** (`<b>…</b>`, `<i>…</i>`, 0.25.0,
 `docs/TEMPLATES.md#bold-and-italic-words`) follow the icon colours' pattern:
@@ -759,6 +764,35 @@ is left. Two helpers in `util/dom.js` serve every panel: `setDisabled()` keeps
 the keyboard on a button that has just run out of work, and
 `drawBetweenPresses()` holds a list's redraw while the mouse is down in it —
 the row pressed would be gone before the release, and no click reported.
+
+**Part of a set is the whole set with rows skipped** (0.44.0).
+`runBatch({only})` takes a `Set` of row indices; a row outside it still goes
+through `uniqueName(fillPattern(...))` and pushes its `{file, qty}` onto the
+deck, then is skipped before anything touches the canvas. So a drawn row has
+the number (`{n}`, `setNumberContext`), file name and deck line it would have
+in a full run, and `deck.json` names the whole set. Progress reports
+`total: wanted` (the rows drawn); the result keeps `total` (every row) and
+adds `wanted`. `exportCards({onlyIds})` takes card **ids**, read when Export
+is pressed, and maps them to indices only after its own wait, so a card added
+or removed meanwhile cannot shift the choice; it throws when none is left, and
+writes no set list page. The export dialog's `#exportOnlyShown` is shown only
+while `matchingCards()` of the strip filter picks some but not all cards.
+The print dialog's `#printOnlyShown` (0.45.0, project source only) goes
+through `renderCardsByIds({onlyIds})`, which maps ids the same way and returns
+`{urls, picked, quantities, total}`: `picked` (each drawn card's index in the
+set) and `listed: total` feed the same back pairing a deck list uses
+(`designBacks`), so a folder of one back per card stays paired by set
+position. `renderCards()` is that call for every card. Tabletop does not offer
+it.
+
+**Serialising works on a detached copy** (0.45.0). Fabric's `toObject` picks
+custom properties by reference, so the object-valued ones in `editor.toJSON()`
+(`tcgPlaceholder`, `tcgBase`, `tcgArtLook`, …) are the live layers' own.
+`serializeProject()` and `buildTemplate()` call `objects.detached()` on it
+before `toLayoutJSON()` and anything that rewrites sources or textures —
+without it an embedded save wrote data URLs into the placeholder on screen.
+Callers that only `JSON.stringify` the result (history, batch snapshots) need
+nothing.
 
 **The set list page is built from the rows the images were drawn from**
 (0.32.0). `exportCards({setList: true})` hands the result of `runBatch()` and

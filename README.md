@@ -172,7 +172,10 @@ card"`, `#12`, `has:changes` — and Page Down steps through the matches. Each
 card can carry **notes** that are never printed — playtest results, questions,
 "needs new art" — and `has:notes` finds them. Exporting every card can also
 write a **set list page** beside the images: the whole set, picture and words,
-as one `index.html` to share. See [`docs/CARDS.md`](docs/CARDS.md).
+as one `index.html` to share — or draw again **only the cards the filter
+shows**, each under its own number, into the same folder, and print just
+those on a sheet. See
+[`docs/CARDS.md`](docs/CARDS.md).
 
 **Decks, not just sets.** A count column in the spreadsheet — `qty`, `copies`,
 whatever you call it — makes a deck out of a set: four of this, one of that.

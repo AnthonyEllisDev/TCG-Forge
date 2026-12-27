@@ -13593,6 +13593,352 @@ try {
   }, [texStripes, texFreshPath]);
   await pagesFresh();
 
+  /* ---- 0.44.0: part of the set exported; a textured art box put back -- */
+  // Art placed on a textured art box keeps the box to put back; after the
+  // project was opened again, taking the art out put the box back plain —
+  // its texture was never loaded, so it drew the fill on screen and in every
+  // export until something else reloaded the canvas. Embedding missed it too.
+  await pagesFresh();
+  const artTexA = `assets/textures/smoke-art-a-${Date.now()}.svg`;
+  const artTexB = `assets/textures/smoke-art-b-${Date.now()}.svg`;
+  const solidRed = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#ff0000"/></svg>';
+  await page.evaluate(async ({ a, b, svg }) => {
+    const { api } = window.TCGForge;
+    await api.writeText(a, svg);
+    await api.writeText(b, svg);
+  }, { a: artTexA, b: artTexB, svg: solidRed });
+  const artTexBack = await page.evaluate(async ({ a, b }) => {
+    const { editor, api } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    const tx = await import('/js/core/texture.js');
+    const p = await import('/js/core/project.js');
+    const centre = async () => {
+      const img = new Image();
+      img.src = editor.toDataURL({ multiplier: 1, format: 'png' });
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      return [...g.getImageData(375, 311, 1, 1).data.slice(0, 3)].join(',');
+    };
+    const out = {};
+    try {
+      const box = editor.objects().find((o) => o.tcgSlot === 'art');
+      await tx.loadTexture({ path: a });
+      editor.setTexture(box, { path: a, scale: 100 });
+      await t.setFieldImage('art', api.fileURL('assets/backgrounds/ember.svg'), { assetPath: 'assets/backgrounds/ember.svg' });
+      const placed = editor.objects().find((o) => o.tcgSlot === 'art');
+      // An embedded file carries the box's texture; the live box is left alone.
+      const embedded = await p.serializeProject({ embed: true });
+      const art = (list) => list.find((o) => o.tcgSlot === 'art');
+      out.embedded = String(art(embedded.canvas.objects).tcgPlaceholder?.tcgTexture?.data || '').slice(0, 11);
+      out.liveData = 'data' in (placed.tcgPlaceholder?.tcgTexture || {});
+      // A plain file, opened as if for the first time: a texture never drawn.
+      const plain = await p.serializeProject({ embed: false });
+      out.plainData = 'data' in (art(plain.canvas.objects).tcgPlaceholder?.tcgTexture || {});
+      art(plain.canvas.objects).tcgPlaceholder.tcgTexture.path = b;
+      await p.openProjectData(plain);
+      out.cleared = await t.clearFieldImage('art');
+      const back = editor.objects().find((o) => o.tcgSlot === 'art');
+      out.texture = back.tcgTexture?.path === b;
+      out.shown = tx.textureShown(back.tcgTexture);
+      out.pixel = await centre();
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  }, { a: artTexA, b: artTexB });
+  check('a textured art box comes back textured when its art is taken out after reopening',
+    !artTexBack.error && artTexBack.cleared === true && artTexBack.texture && artTexBack.shown
+      && artTexBack.pixel === '255,0,0' && artTexBack.embedded === 'data:image/'
+      && artTexBack.liveData === false && artTexBack.plainData === false,
+    JSON.stringify(artTexBack));
+  await page.evaluate(async (paths) => {
+    const { api } = window.TCGForge;
+    for (const path of paths) await api.trash(path).catch(() => {});
+  }, [artTexA, artTexB]);
+
+  // Every card, or only some: the cards drawn keep their number and file name
+  // in the set, replacing their own images; the rest are not touched; the
+  // deck list still names the whole set; no set list page is written.
+  await tableSetup();
+  const onlyCore = await page.evaluate(async () => {
+    const { api, state } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const t = await import('/js/core/templates.js');
+    const bytes = async (path) => (await fetch(api.fileURL(path), { cache: 'no-store' })).text().then((x) => x.length + ':' + x.slice(-40));
+    const out = {};
+    try {
+      state.project.name = 'Smoke Only Shown';
+      c.setCardQty(1, 2);
+      const full = await c.exportCards({ multiplier: 0.2 });
+      out.full = full.rendered.map((r) => r.path.split('/').pop());
+      const folder = 'exports/smoke-only-shown';
+      const before = await bytes(`${folder}/002-ash-hound.png`);
+      await api.trash(`${folder}/001-ember-wyrm.png`);
+      // Change the card being exported, not on screen.
+      await c.switchCard(1);
+      t.setFieldText('rules', 'Burns everything it touches, all of it.');
+      await c.switchCard(0);
+      const ids = c.cardList().map((card) => card.id);
+      const part = await c.exportCards({ multiplier: 0.2, setList: true, onlyIds: [ids[1]] });
+      out.part = part.rendered.map((r) => r.path.split('/').pop());
+      out.wanted = part.wanted;
+      out.total = part.total;
+      out.setList = part.setListPath;
+      out.changed = (await bytes(`${folder}/002-ash-hound.png`)) !== before;
+      const names = (await api.listFolder(folder)).map((e) => e.name).sort();
+      out.names = names.join(' ');
+      const deck = await api.readJSON(`${folder}/deck.json`);
+      out.deck = (deck.cards || []).map((x) => `${x.file}×${x.qty}`).join(' ');
+      try {
+        await c.exportCards({ multiplier: 0.2, onlyIds: ['no-such-card'] });
+        out.gone = 'exported';
+      } catch (err) {
+        out.gone = err.message;
+      }
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  });
+  check('exporting only some cards draws them under their set numbers and leaves the rest alone',
+    !onlyCore.error && onlyCore.full?.join(' ') === '001-ember-wyrm.png 002-ash-hound.png 003-coal-imp.png'
+      && onlyCore.part?.join(' ') === '002-ash-hound.png' && onlyCore.wanted === 1 && onlyCore.total === 3
+      && onlyCore.changed && onlyCore.names === '002-ash-hound.png 003-coal-imp.png deck.json' && onlyCore.setList === null,
+    JSON.stringify(onlyCore));
+  check('a part of the set keeps the deck list naming the whole set',
+    onlyCore.deck === '001-ember-wyrm.png×1 002-ash-hound.png×2 003-coal-imp.png×1', JSON.stringify(onlyCore));
+  check('exporting cards that are no longer in the project says so and draws nothing',
+    /none of the chosen cards/.test(onlyCore.gone || ''), JSON.stringify(onlyCore));
+
+  // The dialog: offered only while the strip is filtered to part of the set,
+  // usable only with Every card, and the set list page goes with it.
+  const onlyDialog = async () => {
+    await page.click('#canvasScroll', { position: { x: 5, y: 5 } }).catch(() => {});
+    await page.keyboard.press('Control+e');
+    await page.waitForSelector('#exportEveryCard', { state: 'attached', timeout: 5000 }).catch(() => {});
+    return page.evaluate(() => {
+      const box = document.getElementById('exportOnlyShown');
+      return { shown: !!box?.checkVisibility?.(), disabled: box?.disabled, label: box?.parentElement?.textContent?.trim() };
+    });
+  };
+  const onlyUnfiltered = await onlyDialog();
+  await page.evaluate(async () => (await import('/js/ui/dialogs.js')).closeModal());
+  await page.evaluate(() => { document.getElementById('toasts').innerHTML = ''; });
+  await page.fill('#cardFilter', 'coal');
+  await page.waitForTimeout(300);
+  const onlyOffer = await onlyDialog();
+  await page.$eval('#exportEveryCard', (n) => { n.checked = true; n.dispatchEvent(new Event('change')); }).catch(() => {});
+  await page.$eval('#exportSetList', (n) => { n.checked = true; n.dispatchEvent(new Event('change')); }).catch(() => {});
+  await page.check('#exportOnlyShown', { timeout: 3000 }).catch(() => {});
+  const onlyTicked = await page.evaluate(() => ({
+    setListOff: document.getElementById('exportSetList').disabled && !document.getElementById('exportSetList').checked,
+  }));
+  await page.screenshot({ path: 'smoke-export-only-shown.png' });
+  await page.evaluate(async () => (await import('/js/core/api.js')).api.trash('exports/smoke-only-shown').catch(() => {}));
+  for (const button of await page.$$('#modalFoot .btn')) {
+    if ((await button.textContent()) === 'Export') { await button.click({ timeout: 3000 }).catch(() => {}); break; }
+  }
+  const onlyUi = await page.evaluate(async () => {
+    const batch = await import('/js/core/batch.js');
+    const { api } = window.TCGForge;
+    for (let i = 0; i < 100 && !batch.isRendering(); i += 1) await new Promise((r) => setTimeout(r, 20));
+    while (batch.isRendering()) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 300));
+    const toast = Array.from(document.querySelectorAll('#toasts .toast')).map((n) => n.textContent).join(' / ');
+    const names = (await api.listFolder('exports/smoke-only-shown').catch(() => [])).map((e) => e.name).sort();
+    return { toast, names: names.join(' ') };
+  });
+  await page.evaluate(async () => {
+    if (!document.getElementById('modalRoot').hidden) (await import('/js/ui/dialogs.js')).closeModal();
+    await window.TCGForge.api.trash('exports/smoke-only-shown').catch(() => {});
+    document.querySelector('#cardFilter').value = '';
+    document.querySelector('#cardFilter').dispatchEvent(new Event('input'));
+  });
+  check('the export dialog offers the filtered cards only while the strip is filtered, and exports just them',
+    onlyUnfiltered.shown === false && onlyOffer.shown && onlyOffer.disabled === true
+      && /Only the card the strip filter shows, under its number/.test(onlyOffer.label || '') && onlyTicked.setListOff
+      && onlyUi.names === '003-coal-imp.png deck.json' && /Exported 1 of 1 filtered cards \(3 in the set\)/.test(onlyUi.toast),
+    JSON.stringify({ onlyUnfiltered, onlyOffer, onlyTicked, onlyUi }));
+  await pagesFresh();
+
+  /* ---- 0.45.0: part of the set printed; saves leave the layout alone -- */
+  // Serialising hands over a layer's nested objects by reference, so an
+  // embedded save rewrote the placeholder picture under placed art on the
+  // canvas itself: its src became the file's data URL, and every plain save
+  // after that wrote the picture inline again.
+  await pagesFresh();
+  const embedLive = await page.evaluate(async () => {
+    const { editor, api } = window.TCGForge;
+    const o = await import('/js/core/objects.js');
+    const t = await import('/js/core/templates.js');
+    const p = await import('/js/core/project.js');
+    const out = {};
+    try {
+      const url = new URL(api.fileURL('assets/backgrounds/parchment.svg'), location.href).href;
+      editor.canvas.add(await o.makeImage(url, { tcgSlot: 'smokepic', tcgName: 'Smoke default picture' }));
+      await t.setFieldImage('smokepic', api.fileURL('assets/backgrounds/ember.svg'), { assetPath: 'assets/backgrounds/ember.svg' });
+      const live = () => editor.findBySlot('smokepic')[0];
+      out.before = live().tcgPlaceholder?.src === url;
+      const embedded = await p.serializeProject({ embed: true });
+      const inFile = (json) => json.canvas.objects.find((x) => x.tcgSlot === 'smokepic').tcgPlaceholder.src;
+      out.embedded = String(inFile(embedded)).slice(0, 5);
+      out.after = live().tcgPlaceholder?.src === url;
+      out.plain = String(inFile(await p.serializeProject({ embed: false }))).slice(0, 5);
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  });
+  check('saving with embedded pictures leaves the picture under placed art as it was, for the next plain save',
+    !embedLive.error && embedLive.before && embedLive.embedded === 'data:' && embedLive.after
+      && embedLive.plain !== 'data:', JSON.stringify(embedLive));
+  await pagesFresh();
+
+  // A file written where the bin goes made every later trash fail.
+  const trashWrite = await page.evaluate(async () => {
+    const post = async (route, body) => {
+      const res = await fetch(`/api/${route}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      return res.status;
+    };
+    const stamp = Date.now();
+    const out = {
+      bin: await post('write', { path: '.trash', content: 'x' }),
+      day: await post('write', { path: `.trash/smoke-${stamp}`, content: 'x' }),
+      exportsFile: await post('write', { path: 'exports', content: 'x' }),
+      plain: await post('write', { path: `exports/smoke-trash-write-${stamp}.txt`, content: 'x' }),
+    };
+    out.trashed = await post('trash', { path: `exports/smoke-trash-write-${stamp}.txt` });
+    return out;
+  });
+  check('nothing can be written in place of the bin or a workspace folder, and trashing still works',
+    trashWrite.bin === 400 && trashWrite.day === 400 && trashWrite.exportsFile === 400
+      && trashWrite.plain === 200 && trashWrite.trashed === 200, JSON.stringify(trashWrite));
+
+  // Only some cards drawn, each as it is in the whole set: the same picture
+  // the full run draws for it, its place and copies said for backs to pair by.
+  await tableSetup();
+  const partDraw = await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    const out = {};
+    try {
+      c.setCardQty(2, 2);
+      const full = await c.renderCards({ multiplier: 0.2 });
+      const ids = c.cardList().map((card) => card.id);
+      const part = await c.renderCardsByIds({ onlyIds: [ids[2]], multiplier: 0.2 });
+      out.count = part.urls.length;
+      out.same = part.urls[0] === full[2];
+      out.notFirst = part.urls[0] !== full[0];
+      out.picked = part.picked.join();
+      out.quantities = part.quantities.join();
+      out.total = part.total;
+      const every = await c.renderCardsByIds({ onlyIds: null, multiplier: 0.2 });
+      out.every = every.urls.length === 3 && every.picked.join() === '0,1,2';
+      try {
+        await c.renderCardsByIds({ onlyIds: ['no-such-card'], multiplier: 0.2 });
+        out.gone = 'drawn';
+      } catch (err) {
+        out.gone = err.message;
+      }
+    } catch (err) {
+      out.error = err.message;
+    }
+    return out;
+  });
+  check('drawing only some cards draws each as the whole set would, with its place and copies',
+    !partDraw.error && partDraw.count === 1 && partDraw.same && partDraw.notFirst && partDraw.picked === '2'
+      && partDraw.quantities === '2' && partDraw.total === 3 && partDraw.every
+      && /none of the chosen cards/.test(partDraw.gone || ''), JSON.stringify(partDraw));
+
+  // The print dialog: offered for the project's cards only while the strip
+  // is filtered to part of the set; card pages with one back per card keep
+  // the printed card's own back (blue, the third of three) and its copies.
+  await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const swatch = (colour) => {
+      const c = document.createElement('canvas');
+      c.width = 75; c.height = 105;
+      const x = c.getContext('2d');
+      x.fillStyle = colour; x.fillRect(0, 0, 75, 105);
+      return c.toDataURL('image/png');
+    };
+    for (const [file, colour] of [['a.png', '#ff0000'], ['b.png', '#00ff00'], ['c.png', '#0000ff']]) {
+      await api.exportImage({ filename: file, dataURL: swatch(colour), folder: 'smoke-only-print-backs', overwrite: true });
+    }
+    const real = api.exportImage.bind(api);
+    window.__smokeOnlyReal = real;
+    window.__smokeOnlyPages = [];
+    api.exportImage = async (args) => {
+      if (args.folder !== 'print') return real(args);
+      window.__smokeOnlyPages.push(args.dataURL);
+      return { path: `exports/print/${args.filename}` };
+    };
+  });
+  const printOnlyOpen = async () => {
+    await page.click('[data-action="print-sheet"]');
+    await page.waitForSelector('#printSource', { timeout: 5000 }).catch(() => {});
+    await page.selectOption('#printSource', 'project', { timeout: 3000 }).catch(() => {});
+    return page.evaluate(() => {
+      const box = document.getElementById('printOnlyShown');
+      return { shown: !!box?.checkVisibility?.(), label: box?.parentElement?.textContent?.trim() };
+    });
+  };
+  const printOnlyUnfiltered = await printOnlyOpen();
+  await page.evaluate(async () => (await import('/js/ui/dialogs.js')).closeModal());
+  await page.fill('#cardFilter', 'coal');
+  await page.waitForTimeout(300);
+  const printOnlyOffer = await printOnlyOpen();
+  await page.waitForFunction(() => document.querySelector('#printBackFolder option[value="exports/smoke-only-print-backs"]'),
+    null, { timeout: 5000 }).catch(() => {});
+  await page.selectOption('#printPage', 'card', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printBackMode', 'duplex', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printBackFolder', 'exports/smoke-only-print-backs', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printBackOrder', 'pairs', { timeout: 3000 }).catch(() => {});
+  await page.selectOption('#printFormat', 'png', { timeout: 3000 }).catch(() => {});
+  await page.check('#printOnlyShown', { timeout: 3000 }).catch(() => {});
+  const printOnlyHint = await page.$eval('#printDeckHint', (n) => n.textContent).catch(() => '');
+  for (const button of await page.$$('#modalFoot .btn')) {
+    if ((await button.textContent()) === 'Make sheets') { await button.click(); break; }
+  }
+  await page.waitForFunction(() => /→|failed/.test(document.getElementById('printStatus')?.textContent || ''),
+    null, { timeout: 20000 }).catch(() => {});
+  await page.screenshot({ path: 'smoke-print-only-shown.png' });
+  const printOnly = await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const letter = ([r, g, b]) => ({ '100': 'R', '001': 'B', '010': 'G' })[
+      [r, g, b].map((v) => (v > 128 ? 1 : 0)).join('')] || 'F';
+    const colours = [];
+    for (const url of window.__smokeOnlyPages || []) {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const x = c.getContext('2d');
+      x.drawImage(img, 0, 0);
+      colours.push(letter(x.getImageData(img.width >> 1, 4, 1, 1).data));
+    }
+    const out = { pages: colours.join(''), status: document.getElementById('printStatus')?.textContent || '' };
+    api.exportImage = window.__smokeOnlyReal;
+    delete window.__smokeOnlyReal;
+    delete window.__smokeOnlyPages;
+    (await import('/js/ui/dialogs.js')).closeModal();
+    await api.trash('exports/smoke-only-print-backs').catch(() => {});
+    document.querySelector('#cardFilter').value = '';
+    document.querySelector('#cardFilter').dispatchEvent(new Event('input'));
+    return out;
+  });
+  check('the print dialog prints only the filtered cards, each with its own back and copies',
+    printOnlyUnfiltered.shown === false && printOnlyOffer.shown && /Only the card the strip filter shows/.test(printOnlyOffer.label || '')
+      && /cards shown ask for 2 copies of 1 design\./.test(printOnlyHint)
+      && printOnly.pages === 'FBFB' && /1 of the 3 in the set/.test(printOnly.status),
+    JSON.stringify({ printOnlyUnfiltered, printOnlyOffer, printOnlyHint, printOnly }));
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

@@ -120,6 +120,16 @@ export function revertToLayout(obj) {
 }
 
 /**
+ * A copy of serialised layers that shares nothing with the canvas. Fabric
+ * picks custom properties by reference, so an object-valued one in
+ * `editor.toJSON()` (`tcgPlaceholder`, `tcgBase`, `tcgArtLook`…) is the live
+ * layer's own; anything that rewrites the JSON must work on this instead.
+ */
+export function detached(json) {
+  return JSON.parse(JSON.stringify(json));
+}
+
+/**
  * Canvas JSON as the shared layout: every layer the card on screen changed for
  * itself is written with the layout's values instead. A project or template
  * file holds the layout and each card's changes separately, so a build that

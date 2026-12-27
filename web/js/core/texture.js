@@ -113,6 +113,9 @@ export function texturesIn(list) {
       const texture = cleanTexture(obj?.tcgTexture);
       if (texture) found.push(texture);
       walk(obj?._objects || obj?.objects);
+      // Placed art keeps the box it replaced; clearing the art puts that box
+      // back, and it must come back drawn as it went.
+      if (obj?.tcgPlaceholder) walk([obj.tcgPlaceholder]);
     }
   };
   walk(list);
@@ -137,6 +140,12 @@ export function texturedJSON(canvasJSON) {
     for (const obj of list || []) {
       if (obj?.tcgTexture) found.push(obj);
       if (Array.isArray(obj?.objects)) walk(obj.objects);
+      if (obj?.tcgPlaceholder && typeof obj.tcgPlaceholder === 'object') {
+        // Serialising hands over the live layer's own placeholder object, and
+        // callers rewrite what this returns: give the file a copy of its own.
+        obj.tcgPlaceholder = JSON.parse(JSON.stringify(obj.tcgPlaceholder));
+        walk([obj.tcgPlaceholder]);
+      }
     }
   };
   walk(canvasJSON?.objects);

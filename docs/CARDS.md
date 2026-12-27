@@ -422,6 +422,33 @@ row with the same values would be. A numbered layer (`{n:3}/{total}`, see
 [`TEMPLATES.md`](TEMPLATES.md#card-numbering)) counts cards in strip order, in
 the editor and in both of these.
 
+### Only some of the cards
+
+While the strip is filtered to part of the set (see
+[Finding a card](#finding-a-card)), the Export dialog offers **Only the cards
+the strip filter shows** under *Every card in this project*. Tick both and
+only those cards are drawn — the three fixed after a playtest, the cards with
+`has:changes`, one card by `#12`.
+
+- **Each keeps its place in the set.** Card 12 is drawn as card 12 of 80: its
+  file is `012-<first words>.png` and a numbered layer reads `12/80`, exactly
+  as in a full export. In the folder of an earlier export it replaces its own
+  image; every other image is left alone.
+- **`deck.json` still names the whole set**, with every card's copies, so the
+  print and tabletop dialogs go on printing the whole deck from the folder.
+  A card that was never exported into that folder is simply not there to
+  print, as with any image missing from a deck list.
+- **The set list page is not written** with this option: it is a page of the
+  whole set, and an export of three cards would replace it with a page of
+  three.
+- The choice is read when *Export* is pressed and kept by card, so it is
+  never on by itself: a filter left on from earlier does not quietly export
+  half a set.
+
+The print dialog has the same box for **Every card in this project**, with
+per-card backs still paired by each card's place in the whole set — see
+[`PRINT.md`](PRINT.md#1--what-to-print).
+
 ### A page of the whole set
 
 Tick **Also write a set list page** beside *Every card in this project* in the

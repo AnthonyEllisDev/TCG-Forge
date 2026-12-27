@@ -8,7 +8,7 @@ import { bus, EVT } from '../util/bus.js';
 import { state } from './state.js';
 import { editor } from './editor.js';
 import { history } from './history.js';
-import { forEachImageJSON, standInForMissingArt, toLayoutJSON } from './objects.js';
+import { detached, forEachImageJSON, standInForMissingArt, toLayoutJSON } from './objects.js';
 import { bleedPixels, mirrorBleed } from './bleed.js';
 import { maskFileName, toMask } from './finish.js';
 import { cleanTexture, dropTextureCopies, texturedJSON } from './texture.js';
@@ -26,7 +26,11 @@ export const PROJECT_VERSION = 2;
 export async function serializeProject({ embed = state.settings.embedImages, onlyActive = false } = {}) {
   // The file's canvas is the layout; what the card on screen changed for
   // itself goes with that card, in the list.
-  const canvas = toLayoutJSON(editor.toJSON());
+  // A copy of its own: serialising hands over the layers' nested objects
+  // (a placed picture's placeholder, a card's own base) by reference, and
+  // embedding rewrites them — the box on screen took the file's data URL and
+  // every later plain save wrote it again.
+  const canvas = toLayoutJSON(detached(editor.toJSON()));
   // Taken in the same tick as the canvas: embedding awaits every picture, and
   // a card switch that starts meanwhile would move the active card under it.
   const { cards, activeCard } = serializeCards({ onlyActive });
