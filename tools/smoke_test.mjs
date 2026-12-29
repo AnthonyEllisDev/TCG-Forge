@@ -13939,6 +13939,196 @@ try {
     JSON.stringify({ printOnlyUnfiltered, printOnlyOffer, printOnlyHint, printOnly }));
   await pagesFresh();
 
+  /* ---- 0.46.0: showcase pictures --------------------------------------- */
+  // The plan alone: a fan turns symmetrically about its middle card and keeps
+  // every turned corner inside the picture; a row spaces its cards evenly and
+  // grows by the floor when it reflects; more than the limit are cut.
+  const showPlan = await page.evaluate(async () => {
+    try {
+      const s = await import('/js/core/showcase.js');
+      const fan = s.planShowcase({ count: 5, cardWidth: 100, cardHeight: 140, style: 'fan' });
+      const degrees = fan.cards.map((c) => Math.round((c.angle * 180) / Math.PI));
+      const inside = fan.cards.every((c) => s.cardCorners(c, 100, 140)
+        .every(([x, y]) => x > 0 && y > 0 && x < fan.width && y < fan.height));
+      const one = s.planShowcase({ count: 1, cardWidth: 100, cardHeight: 140, style: 'fan' });
+      const row = s.planShowcase({ count: 3, cardWidth: 100, cardHeight: 140, style: 'row' });
+      const flat = s.planShowcase({ count: 3, cardWidth: 100, cardHeight: 140, style: 'row', reflection: false });
+      const half = s.planShowcase({ count: 3, cardWidth: 100, cardHeight: 140, style: 'row', scale: 0.5 });
+      const many = s.planShowcase({ count: 40, cardWidth: 100, cardHeight: 140, style: 'fan' });
+      let bad = 'accepted';
+      try { s.planShowcase({ count: 2, cardWidth: 100, cardHeight: 140, style: 'pile' }); } catch (err) { bad = err.message; }
+      return {
+        degrees: degrees.join(),
+        inside,
+        oneAngle: one.cards[0].angle,
+        rowSteps: [row.cards[1].x - row.cards[0].x, row.cards[2].x - row.cards[1].x].map(Math.round).join(),
+        rowLevel: row.cards.every((c) => c.y === row.cards[0].y && c.angle === 0),
+        floor: row.height - flat.height,
+        halfWidth: half.cardWidth,
+        many: many.cards.length,
+        manyWidest: Math.round(((many.cards.at(-1).angle - many.cards[0].angle) * 180) / Math.PI),
+        bad,
+      };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('a showcase fan turns about its middle card inside the picture; a row is even and reflects',
+    !showPlan.error && showPlan.degrees === '-18,-9,0,9,18' && showPlan.inside && showPlan.oneAngle === 0
+      && showPlan.rowSteps === '108,108' && showPlan.rowLevel && showPlan.floor === 45 && showPlan.halfWidth === 50
+      && showPlan.many === 12 && showPlan.manyWidest === 66 && /unknown showcase style/.test(showPlan.bad),
+    JSON.stringify(showPlan));
+
+  // Painted: three flat swatches read back as themselves at each card, the
+  // gap between row cards stays clear, the floor under a reflecting row holds
+  // a faded copy of the card and nothing when it does not, and a fan shows
+  // every card's own colour on its visible side.
+  const showPaint = await page.evaluate(async () => {
+    try {
+      const s = await import('/js/core/showcase.js');
+      const swatch = (colour) => {
+        const c = document.createElement('canvas');
+        c.width = 100; c.height = 140;
+        const x = c.getContext('2d');
+        x.fillStyle = colour; x.fillRect(0, 0, 100, 140);
+        return c;
+      };
+      const cards = ['#ff0000', '#00ff00', '#0000ff'].map(swatch);
+      const letter = ([r, g, b, a]) => (a < 8 ? '.' : ({ '100': 'R', '010': 'G', '001': 'B' })[
+        [r, g, b].map((v) => (v > 128 ? 1 : 0)).join('')] || '?');
+      const read = (canvas, points) => {
+        const x = canvas.getContext('2d');
+        return points.map(([px, py]) => x.getImageData(Math.round(px), Math.round(py), 1, 1).data);
+      };
+      const row = s.planShowcase({ count: 3, cardWidth: 100, cardHeight: 140, style: 'row' });
+      const painted = s.composeShowcase(cards, row, { shadow: false });
+      const centres = read(painted, row.cards.map((c) => [c.x, c.y])).map(letter).join('');
+      const gap = read(painted, [[(row.cards[0].x + row.cards[1].x) / 2, row.cards[0].y]])[0][3];
+      const [near, far] = read(painted, [[row.cards[0].x, row.cards[0].y + 72], [row.cards[0].x, row.height - 16]]);
+      const flatPlan = s.planShowcase({ count: 3, cardWidth: 100, cardHeight: 140, style: 'row', reflection: false });
+      const flat = s.composeShowcase(cards, flatPlan, { shadow: false });
+      const flatBelow = read(flat, [[flatPlan.cards[0].x, flatPlan.cards[0].y + 74]])[0][3];
+      const fan = s.planShowcase({ count: 3, cardWidth: 100, cardHeight: 140, style: 'fan' });
+      const fanned = s.composeShowcase(cards, fan, { background: '#ffffff' });
+      const sides = read(fanned, fan.cards.map((c) => s.pointOnCard(c, -32, -50))).map(letter).join('');
+      const corner = read(fanned, [[1, 1]])[0];
+      return {
+        centres, gap, near: [...near], far: far[3], flatBelow, sides,
+        corner: [...corner].join(), size: [painted.width, painted.height].join('x'),
+      };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  check('a showcase paints each card in its place, a fading reflection only when asked, and its background',
+    !showPaint.error && showPaint.centres === 'RGB' && showPaint.gap === 0
+      && showPaint.near[0] > 128 && showPaint.near[1] < 64 && showPaint.near[3] > 30 && showPaint.near[3] < 120
+      && showPaint.far < 20 && showPaint.flatBelow === 0 && showPaint.sides === 'RGB'
+      && showPaint.corner === '255,255,255,255',
+    JSON.stringify(showPaint));
+
+  // The dialog: with the strip filtered to one card it offers (and ticks)
+  // just that card, draws only it, and saves a picture of it under the
+  // project's name; unfiltered it shows the whole (small) set in a fan.
+  await tableSetup();
+  await page.evaluate(() => {
+    const { editor, api } = window.TCGForge;
+    const original = editor.toDataURL;
+    window.__smokeShowTitles = [];
+    editor.toDataURL = function watched(options) {
+      window.__smokeShowTitles.push(editor.findBySlot('title')[0]?.text);
+      return original.call(editor, options);
+    };
+    window.__smokeShowStop = () => { editor.toDataURL = original; };
+    window.__smokeShowReal = api.exportImage.bind(api);
+    window.__smokeShowSaved = [];
+    api.exportImage = async (args) => {
+      window.__smokeShowSaved.push(args);
+      return { path: `exports/${args.filename}` };
+    };
+  });
+  const showFoot = (words) => page.evaluate((text) => {
+    const button = [...document.querySelectorAll('#modalFoot .btn')].find((b) => b.textContent === text);
+    button?.click();
+    return !!button;
+  }, words);
+  const showDialogOpen = async () => {
+    await page.click('[data-action="showcase"]');
+    await page.waitForSelector('#showcaseStyle', { timeout: 5000 }).catch(() => {});
+    return page.evaluate(() => {
+      const box = document.getElementById('showcaseOnlyShown');
+      return {
+        offered: !!box?.checkVisibility?.(),
+        ticked: !!box?.checked,
+        label: box?.parentElement?.textContent?.trim(),
+        fit: document.getElementById('showcaseFit')?.textContent || '',
+      };
+    });
+  };
+  const showWaitStatus = () => page.waitForFunction(
+    () => /px|failed/.test(document.getElementById('showcaseStatus')?.textContent || ''), null, { timeout: 20000 }
+  ).catch(() => {});
+  await page.fill('#cardFilter', 'coal');
+  await page.waitForTimeout(300);
+  const showFiltered = await showDialogOpen();
+  await page.selectOption('#showcaseStyle', 'row', { timeout: 3000 }).catch(() => {});
+  await page.evaluate(() => { window.__smokeShowTitles.length = 0; });
+  await showFoot('Save picture');
+  await showWaitStatus();
+  await page.screenshot({ path: 'smoke-showcase.png' });
+  const showSaved = await page.evaluate(async () => {
+    const saved = window.__smokeShowSaved.slice();
+    const out = {
+      titles: window.__smokeShowTitles.join('|'),
+      status: document.getElementById('showcaseStatus')?.textContent || '',
+      files: saved.map((args) => args.filename).join(),
+      slug: (await import('/js/util/dom.js')).slugify(window.TCGForge.state.project.name, 'cards'),
+    };
+    if (saved[0]) {
+      const img = new Image();
+      img.src = saved[0].dataURL;
+      await img.decode();
+      out.size = `${img.width}x${img.height}`;
+    }
+    const s = await import('/js/core/showcase.js');
+    const { state } = window.TCGForge;
+    const plan = s.planShowcase({ count: 1, cardWidth: state.card.width, cardHeight: state.card.height, style: 'row', scale: 0.5 });
+    out.planned = `${plan.width}x${plan.height}`;
+    (await import('/js/ui/dialogs.js')).closeModal();
+    document.querySelector('#cardFilter').value = '';
+    document.querySelector('#cardFilter').dispatchEvent(new Event('input'));
+    return out;
+  });
+  await page.waitForTimeout(300);
+  const showWhole = await showDialogOpen();
+  await page.selectOption('#showcaseStyle', 'fan', { timeout: 3000 }).catch(() => {});
+  await page.evaluate(() => { window.__smokeShowTitles.length = 0; });
+  await showFoot('Preview');
+  await showWaitStatus();
+  const showOut = await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const out = {
+      titles: window.__smokeShowTitles.join('|'),
+      status: document.getElementById('showcaseStatus')?.textContent || '',
+      preview: !!document.querySelector('#modalBody .batch-preview img'),
+      writes: window.__smokeShowSaved.length,
+    };
+    window.__smokeShowStop();
+    api.exportImage = window.__smokeShowReal;
+    for (const key of ['__smokeShowStop', '__smokeShowReal', '__smokeShowSaved', '__smokeShowTitles']) delete window[key];
+    (await import('/js/ui/dialogs.js')).closeModal();
+    return out;
+  });
+  check('the showcase dialog draws only the filtered cards and saves the picture under the project name',
+    showFiltered.offered && showFiltered.ticked && /Only the card the strip filter shows/.test(showFiltered.label || '')
+      && showFiltered.fit === 'One card.' && showSaved.titles === 'Coal Imp' && showSaved.files === `${showSaved.slug}-showcase.png`
+      && showSaved.size === showSaved.planned && /^1 card · .*→ exports\//.test(showSaved.status)
+      && showWhole.offered === false && /^3 cards,/.test(showWhole.fit)
+      && showOut.titles === 'Ember Wyrm|ash hound|Coal Imp' && /^3 cards · /.test(showOut.status)
+      && showOut.preview && showOut.writes === 1,
+    JSON.stringify({ showFiltered, showSaved, showWhole, showOut }));
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

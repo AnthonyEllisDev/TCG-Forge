@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.46.0 — showcase pictures
+
+- **A picture of some of the cards, ready for a rulebook or an announcement.**
+  *Showcase* in the top bar sets the project's cards out as one PNG: fanned
+  as a hand, the way a rulebook shows a starting hand, or standing in a row
+  on a reflecting floor, the way a set preview shows its new cards. Each card
+  is drawn exactly as it exports, with a soft shadow, on a transparent or
+  coloured background, at half or full size. Filter the strip to choose
+  which cards (up to twelve); the picture is written into
+  `workspace/exports` as `<project>-showcase.png`, keeping any earlier one.
+  See [`docs/SHOWCASE.md`](docs/SHOWCASE.md).
+
 ## 0.45.0 — printing part of a set
 
 - **The print dialog can print only the cards the strip filter shows.**

@@ -106,6 +106,7 @@ web/
     │   ├── bleed.js    bleed made by mirroring a rendered card's edges
     │   ├── finish.js   foil and spot gloss: a rendered finish turned into a print mask
     │   ├── tabletop.js deck sheets for virtual tabletops
+    │   ├── showcase.js a picture of some cards, fanned or in a row
     │   ├── pdf.js      a small one-JPEG-per-page PDF writer
     │   ├── project.js  serialise, save, open, export
     │   └── recovery.js copies of unsaved work in workspace/.recovery
@@ -122,6 +123,7 @@ web/
         ├── batchPanel.js  the batch generator dialog
         ├── printPanel.js  the print sheet dialog
         ├── tabletopPanel.js the tabletop deck sheet dialog
+        ├── showcasePanel.js the showcase picture dialog
         ├── missingPanel.js  missing card pictures, and relinking them
         ├── cardStrip.js   the card list under the canvas
         ├── picturesPanel.js cards from pictures, and pictures for cards
@@ -964,6 +966,18 @@ hidden slot. `ui/tabletopPanel.js` gets the cards the way the print dialog
 does — `renderCards()` for a project (square corners, since a table rounds its
 own), or a folder's images and its `deck.json` — and repeats copies with
 `expandByQuantity()` before anything is laid out.
+
+Showcase pictures (0.46.0) are the third such module. `core/showcase.js`
+imports only `loadImage()`: `planShowcase()` gives each card's centre and turn
+in picture pixels — a fan's cards on a circle round a pivot 2.2 card heights
+below them, 9° apart and never more than 66° first to last; a row's side by
+side with a floor strip under them when it reflects — and sizes the picture
+to the box round every turned corner plus a margin. `composeShowcase()` paints
+the reflections first (each card mirrored about its bottom edge on its own
+canvas, faded with `destination-in`), then the cards with a canvas shadow.
+`ui/showcasePanel.js` draws at most twelve cards, each once, through
+`renderCardsByIds()` (rounded corners kept) and writes the PNG with
+`api.exportImage()` without overwriting. No property, event or endpoint.
 
 Exports are the card's exact size times the resolution: `editor.toDataURL()`
 passes Fabric an explicit `width`/`height`, because the canvas element is a

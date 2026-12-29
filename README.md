@@ -151,6 +151,11 @@ Tabletop Simulator and similar tables import — ten by seven at most, the
 hidden-card slot kept, copies repeated, a back beside them — and lists the
 numbers the table's import asks for. See [`docs/TABLETOP.md`](docs/TABLETOP.md).
 
+**Pictures of the cards.** **Showcase** sets some of the project's cards out as
+one picture — fanned as a hand for a rulebook, or in a row on a reflecting
+floor for a set announcement — drawn exactly as they export, on a transparent
+or coloured background. See [`docs/SHOWCASE.md`](docs/SHOWCASE.md).
+
 **Whole sets from a spreadsheet.** Point the batch generator at a CSV, map the
 columns to slots once, and render the set into `workspace/exports/` — with a
 preview, a progress log and a cancel button. See [`docs/BATCH.md`](docs/BATCH.md).
@@ -262,6 +267,7 @@ template…**. Your slots become that template's form fields.
 | [`docs/PRINT.md`](docs/PRINT.md) | Laying cards out on a printable page |
 | [`docs/FINISHES.md`](docs/FINISHES.md) | Foil and spot gloss: the masks a print shop needs |
 | [`docs/TABLETOP.md`](docs/TABLETOP.md) | Deck sheets for Tabletop Simulator and similar tables |
+| [`docs/SHOWCASE.md`](docs/SHOWCASE.md) | A picture of some cards, fanned as a hand or in a row |
 | [`docs/ICONS.md`](docs/ICONS.md) | Icons in rules text, and building an icon font |
 | [`docs/RECOVERY.md`](docs/RECOVERY.md) | Unsaved work kept through a crash, and getting it back |
 | [`docs/API.md`](docs/API.md) | The local HTTP API exposed by `launch.py` |

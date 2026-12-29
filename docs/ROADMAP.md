@@ -161,6 +161,9 @@ it.
   this project* limited the same way, each card with its own copies and its
   own back from a folder of one back per card. See
   [`PRINT.md`](PRINT.md#1--what-to-print).
+- **Showcase pictures** (0.46.0) — some of the project's cards set out as one
+  picture, fanned as a hand or in a row on a reflecting floor, for a
+  rulebook or a set announcement. See [`SHOWCASE.md`](SHOWCASE.md).
 
 ## Next
 
