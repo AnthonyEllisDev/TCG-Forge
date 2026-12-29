@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.47.0 — Excel workbooks in the batch generator
+
+- **The batch generator reads `.xlsx` files.** A set kept in Excel, Google
+  Sheets, Numbers or LibreOffice no longer needs a CSV copy saved after every
+  change: load the workbook from disk or from `workspace/batch` and its first
+  sheet with rows is read. A workbook with several sheets gets a **Sheet**
+  list, so one file can hold the core set, the promos and the tokens. Cells
+  come in as the spreadsheet last showed them — formulas as their results,
+  line breaks as line breaks — and a formula saved without a result is
+  counted in the summary rather than left blank without a word. Nothing is
+  installed: the browser unpacks the file itself. See
+  [`docs/BATCH.md`](docs/BATCH.md#excel-workbooks).
+
+### Fixed
+
+- **A field named `#` could not be edited in the card table.** The table's
+  own set-number column answered to the same name, so the field's cells were
+  number buttons and its header sorted by place in the set. The two no longer
+  share a name.
+- **The card table rounded a fraction of a copy.** `2.5` in a Copies box was
+  taken without a warning and became 3, where a sheet or file reads it as 2.
+  The box now marks it as not a number and leaves the card as it was.
+- ***Save picture* pressed while a showcase preview was drawing did nothing.**
+  It is now done as soon as the preview is ready, and the status line says
+  so.
+- **Closing the showcase dialog while its picture was being written lost the
+  result, and the next showcase dialog did nothing.** The dialog now stays
+  open until the picture is written, and each dialog keeps its own state.
+
 ## 0.46.0 — showcase pictures
 
 - **A picture of some of the cards, ready for a rulebook or an announcement.**

@@ -16,14 +16,25 @@ import { isRendering } from '../core/batch.js';
 import { plainText } from '../core/markup.js';
 import { activeIndex, cardsTable, editCards, matchingCards, NOTES_COLUMN } from '../core/cards.js';
 import { choicesOf, matchChoice } from '../core/templates.js';
+import { readQuantity } from '../core/printSheet.js';
 import { openModal, toast } from './dialogs.js';
 
 /** The number box's own limits, which a card's copies are read within. */
 const MAX_COPIES = 999;
 
-/** Whether a Copies box holds a number at all (it is clamped on Apply). */
-const wholeCount = (input) => !input.validity.badInput && input.value.trim() !== ''
-  && Number.isFinite(Number(input.value));
+/**
+ * Whether a Copies box holds a whole number (it is clamped on Apply). A
+ * fraction is refused like a letter: the box shows it as invalid, and a sheet
+ * or file would read 2.5 as 2, not the 3 rounding gave.
+ */
+const wholeCount = (input) => !input.validity.badInput && !input.validity.stepMismatch
+  && input.value.trim() !== '' && Number.isFinite(Number(input.value));
+
+/**
+ * The set-order column. Not a string key: a field may be named anything,
+ * `#` included, and a slot of that name took this column's place.
+ */
+const SET_ORDER = Symbol('set order');
 
 /**
  * Open the table. `onGo(index)` shows a card in the editor when its number is
@@ -74,7 +85,7 @@ export async function openCardTable({ onGo } = {}) {
     return longest > 48 ? 'long' : 'mid';
   };
   const columns = [
-    { key: '#', label: '#' },
+    { key: SET_ORDER, label: '#' },
     ...textSlots.map((slot) => ({ key: slot, label: labels.get(slot) || slot, kind: 'text', width: widthOf(slot) })),
     ...imageSlots.map((slot) => ({ key: slot, label: labels.get(slot) || slot, kind: 'image' })),
     { key: qtyColumn, label: 'Copies', kind: 'qty' },
@@ -101,13 +112,13 @@ export async function openCardTable({ onGo } = {}) {
   };
 
   let warned = false; // a close was refused once for the changes waiting
-  let sortKey = '#';
+  let sortKey = SET_ORDER;
   let sortDir = 1;
   const tbody = el('tbody');
   const headRow = el('tr');
 
   const ordered = () => {
-    if (sortKey === '#') return sortDir > 0 ? rows : [...rows].reverse();
+    if (sortKey === SET_ORDER) return sortDir > 0 ? rows : [...rows].reverse();
     const read = (entry) => plainText(cellText(entry, sortKey)).trim();
     const compare = sortKey === qtyColumn
       ? (a, b) => Number(read(a)) - Number(read(b))
@@ -134,8 +145,9 @@ export async function openCardTable({ onGo } = {}) {
         el('button', {
           type: 'button',
           class: 'ct-sort',
-          'data-sort': column.key,
-          title: column.key === '#' ? 'Sort by place in the set' : `Sort by ${column.label}`,
+          'data-sort': column.key === SET_ORDER ? null : column.key,
+          'data-set-order': column.key === SET_ORDER ? 'true' : null,
+          title: column.key === SET_ORDER ? 'Sort by place in the set' : `Sort by ${column.label}`,
           text: `${column.label}${arrow}`,
           onClick: () => {
             // A first press sorts up, a second down, a third back to the set's
@@ -146,12 +158,12 @@ export async function openCardTable({ onGo } = {}) {
             } else if (sortDir > 0) {
               sortDir = -1;
             } else {
-              sortKey = '#';
+              sortKey = SET_ORDER;
               sortDir = 1;
             }
             drawHead();
             drawBody();
-            headRow.querySelector(`[data-sort="${CSS.escape(column.key)}"]`)?.focus();
+            headRow.children[columns.indexOf(column)]?.querySelector('.ct-sort')?.focus();
           },
         }),
       ]));
@@ -160,7 +172,7 @@ export async function openCardTable({ onGo } = {}) {
 
   const cellFor = (entry, column) => {
     const name = `${column.label}, card ${entry.index + 1}`;
-    if (column.key === '#') {
+    if (column.key === SET_ORDER) {
       const number = entry.index + 1;
       const here = entry.index === activeIndex();
       if (!onGo) return el('th', { scope: 'row', class: 'ct-number', text: String(number) });
@@ -277,8 +289,9 @@ export async function openCardTable({ onGo } = {}) {
       const change = { id };
       for (const [key, value] of Object.entries(cells)) {
         if (key === qtyColumn) {
-          const count = Math.round(Number(value));
-          if (Number.isFinite(count)) change.qty = Math.min(MAX_COPIES, Math.max(1, count));
+          // Read the way sheets and files read a count, so the table and a
+          // CSV round trip agree.
+          change.qty = Math.min(MAX_COPIES, readQuantity(value));
         }
         else if (key === NOTES_COLUMN) change.notes = value;
         else (change.values ||= {})[key] = value;

@@ -87,18 +87,27 @@ export function parseTable(text, { delimiter } = {}) {
   record.push(field);
   if (record.some((value) => value.trim() !== '')) records.push(record);
 
-  if (!records.length) return { columns: [], rows: [], delimiter: sep };
+  return { ...tableFromRecords(records), delimiter: sep };
+}
 
-  const header = records[0].map((name, index) => name.trim() || `column_${index + 1}`);
-  const rows = records.slice(1).map((values) => {
+/**
+ * Rows of cell text — a parsed CSV's, or a workbook sheet's — as `{ columns,
+ * rows }`: the first row that is not blank names the columns, blank rows are
+ * dropped, and every cell is trimmed. One place, so a sheet read from .xlsx
+ * maps and renders exactly as the same sheet saved as CSV.
+ */
+export function tableFromRecords(records) {
+  const filled = records.filter((record) => record.some((value) => String(value ?? '').trim() !== ''));
+  if (!filled.length) return { columns: [], rows: [] };
+  const header = filled[0].map((name, index) => String(name ?? '').trim() || `column_${index + 1}`);
+  const rows = filled.slice(1).map((values) => {
     const row = {};
     header.forEach((name, index) => {
-      row[name] = (values[index] ?? '').trim();
+      row[name] = String(values[index] ?? '').trim();
     });
     return row;
   });
-
-  return { columns: header, rows, delimiter: sep };
+  return { columns: header, rows };
 }
 
 /**
@@ -590,12 +599,12 @@ async function trashStaleDeck(folder) {
   }
 }
 
-/** List CSV/JSON data files sitting in workspace/batch. */
+/** List the data files sitting in workspace/batch: CSV, TSV, JSON and .xlsx. */
 export async function listDataFiles() {
   if (!api.online) return [];
   try {
     const data = await api.request('/api/list?path=batch');
-    return (data.entries || []).filter((entry) => !entry.dir && /\.(csv|tsv|json|txt)$/i.test(entry.name));
+    return (data.entries || []).filter((entry) => !entry.dir && /\.(csv|tsv|json|txt|xlsx)$/i.test(entry.name));
   } catch {
     return [];
   }

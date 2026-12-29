@@ -19,6 +19,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:7870';
 const LAUNCH_OPTIONS = process.env.CHROMIUM_PATH
@@ -14127,6 +14128,317 @@ try {
       && showOut.titles === 'Ember Wyrm|ash hound|Coal Imp' && /^3 cards · /.test(showOut.status)
       && showOut.preview && showOut.writes === 1,
     JSON.stringify({ showFiltered, showSaved, showWhole, showOut }));
+  await pagesFresh();
+
+  /* ---- 0.47.0: rows from an Excel workbook; table and showcase fixes ---- */
+  // A workbook written by hand, the way Excel lays one out: relationships, a
+  // shared-string table with rich runs and a phonetic guide, an inline string,
+  // a boolean, a long-hand float, Excel's `_x000D_` line end, a row and cells
+  // without their place, a cell that is only formatted, a formula with no
+  // saved result, a target given from the root, and one part stored rather
+  // than deflated.
+  const crc32 = (buf) => {
+    let crc = 0xffffffff;
+    for (const byte of buf) {
+      let c = (crc ^ byte) & 0xff;
+      for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crc = (crc >>> 8) ^ c;
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+  const zipParts = (parts) => {
+    const locals = [];
+    const centrals = [];
+    let offset = 0;
+    for (const part of parts) {
+      const raw = Buffer.from(part.text, 'utf8');
+      const data = part.store ? raw : zlib.deflateRawSync(raw);
+      const name = Buffer.from(part.name, 'utf8');
+      const size = part.declare ?? raw.length;
+      const head = Buffer.alloc(30);
+      head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(20, 4); head.writeUInt16LE(0x0800, 6);
+      head.writeUInt16LE(part.store ? 0 : 8, 8); head.writeUInt32LE(crc32(raw), 14);
+      head.writeUInt32LE(data.length, 18); head.writeUInt32LE(size, 22); head.writeUInt16LE(name.length, 26);
+      const central = Buffer.alloc(46);
+      central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+      central.writeUInt16LE(0x0800, 8); central.writeUInt16LE(part.store ? 0 : 8, 10); central.writeUInt32LE(crc32(raw), 16);
+      central.writeUInt32LE(data.length, 20); central.writeUInt32LE(size, 24); central.writeUInt16LE(name.length, 28);
+      central.writeUInt32LE(offset, 42);
+      locals.push(head, name, data);
+      centrals.push(central, name);
+      offset += 30 + name.length + data.length;
+    }
+    const directory = Buffer.concat(centrals);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(parts.length, 8); end.writeUInt16LE(parts.length, 10);
+    end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, directory, end]);
+  };
+  const XL_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const XL_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const XL_PKG = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const xlSheet = (rows) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="${XL_MAIN}"><sheetData>${rows}</sheetData></worksheet>`;
+  const makeBook = (sheets, { declare } = {}) => zipParts([
+    { name: '[Content_Types].xml', text: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>' },
+    { name: '_rels/.rels', text: `<?xml version="1.0"?><Relationships xmlns="${XL_PKG}"><Relationship Id="rId1" Type="${XL_REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: 'xl/workbook.xml', text: `<?xml version="1.0"?><workbook xmlns="${XL_MAIN}" xmlns:r="${XL_REL}"><sheets>${
+      sheets.map((sheet, i) => `<sheet name="${sheet.name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', text: `<?xml version="1.0"?><Relationships xmlns="${XL_PKG}">${
+      sheets.map((sheet, i) => `<Relationship Id="rId${i + 1}" Type="${XL_REL}/worksheet" Target="${
+        sheet.rooted ? `/xl/worksheets/sheet${i + 1}.xml` : `worksheets/sheet${i + 1}.xml`}"/>`).join('')
+    }<Relationship Id="rIdS" Type="${XL_REL}/sharedStrings" Target="sharedStrings.xml"/></Relationships>` },
+    { name: 'xl/sharedStrings.xml', text: `<?xml version="1.0"?><sst xmlns="${XL_MAIN}">`
+      + '<si><t>title</t></si><si><t>rules</t></si><si><t>cost</t></si>'
+      + '<si><r><t xml:space="preserve">Ember </t></r><r><rPr><b/></rPr><t>Wyrm</t></r><rPh sb="0" eb="1"><t>えむ</t></rPh></si>'
+      + '<si><t>Breathes_x000D_\nfire.</t></si><si><t>Éowyn</t></si></sst>' },
+    ...sheets.map((sheet, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, text: xlSheet(sheet.rows), store: sheet.store, declare })),
+  ]);
+  const smokeBook = makeBook([
+    { name: 'Notes', rows: '<row r="1"><c r="A1" t="inlineStr"><is><t>Just notes</t></is></c></row>' },
+    {
+      name: 'Cards',
+      rows: '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c>'
+        + '<c r="D1" t="inlineStr"><is><t>qty</t></is></c></row>'
+        + '<row r="2"><c r="A2" t="s"><v>3</v></c><c r="B2" t="s"><v>4</v></c><c r="C2"><v>5</v></c><c r="D2"><v>2</v></c></row>'
+        + '<row r="4"><c t="s"><v>5</v></c><c t="inlineStr"><is><t>Plain</t></is></c><c><v>0.10000000000000001</v></c><c t="b"><v>1</v></c></row>'
+        + '<row r="5"><c r="A5" t="inlineStr"><is><t>Formula Fox</t></is></c><c r="C5"><f>1+1</f></c></row>'
+        + '<row r="6"><c r="Z6" s="1"/></row>',
+    },
+    { name: 'Promos', rooted: true, store: true, rows: '<row r="1"><c r="A1" t="s"><v>0</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Promo Pup</t></is></c></row>' },
+  ]);
+  // A part that says it is small and inflates far past it.
+  const bombBook = makeBook([{ name: 'Big', rows: `<row r="1"><c r="A1" t="inlineStr"><is><t>${' '.repeat(200000)}</t></is></c></row>` }], { declare: 1000 });
+  const xlsxRead = await page.evaluate(async ({ book, bomb }) => {
+    try {
+      const { readWorkbook } = await import('/js/core/workbook.js');
+      const { tableFromRecords } = await import('/js/core/batch.js');
+      const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const { sheets } = await readWorkbook(bytes(book));
+      const cards = tableFromRecords(sheets[1].records);
+      const refused = async (data) => { try { await readWorkbook(data); return 'read'; } catch (err) { return err.message; } };
+      return {
+        names: sheets.map((s) => s.name).join('|'),
+        notesRows: tableFromRecords(sheets[0].records).rows.length,
+        columns: cards.columns.join('|'),
+        rows: cards.rows.map((row) => Object.values(row).join('/')).join('|'),
+        unsaved: sheets.map((s) => s.unsaved).join(),
+        promos: JSON.stringify(tableFromRecords(sheets[2].records)),
+        notZip: await refused(new TextEncoder().encode('title,rules\nA,b\n')),
+        bomb: await refused(bytes(bomb)),
+      };
+    } catch (err) {
+      return { error: err.message };
+    }
+  }, { book: smokeBook.toString('base64'), bomb: bombBook.toString('base64') });
+  check('an .xlsx workbook reads as rows of cell text, sheet by sheet',
+    xlsxRead.names === 'Notes|Cards|Promos' && xlsxRead.notesRows === 0
+      && xlsxRead.columns === 'title|rules|cost|qty'
+      && xlsxRead.rows === 'Ember Wyrm/Breathes\nfire./5/2|Éowyn/Plain/0.1/TRUE|Formula Fox///'
+      && xlsxRead.unsaved === '0,1,0'
+      && xlsxRead.promos === '{"columns":["title"],"rows":[{"title":"Promo Pup"}]}'
+      && /not an \.xlsx file/.test(xlsxRead.notZip || '') && /too large/.test(xlsxRead.bomb || ''),
+    JSON.stringify(xlsxRead));
+
+  // Through the batch dialog: a one-sheet file chosen from disk, then a
+  // three-sheet workbook from workspace/batch — the first sheet with rows is
+  // read, another can be picked, an empty one is refused, and the rows go in
+  // as cards.
+  await tableSetup();
+  const { workspace: smokeWorkspace } = await (await fetch(`${BASE}/api/status`)).json();
+  fs.writeFileSync(path.join(smokeWorkspace, 'batch', 'smoke-book.xlsx'), smokeBook);
+  await page.click('[data-action="batch"]');
+  await page.waitForSelector('#batchSummary', { timeout: 5000 }).catch(() => {});
+  await page.setInputFiles('#modalBody input[type="file"]', {
+    name: 'smoke-promos.xlsx', mimeType: 'application/octet-stream',
+    buffer: makeBook([{ name: 'Promos', rows: '<row r="1"><c r="A1" t="s"><v>0</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Promo Pup</t></is></c></row>' }]),
+  }).catch(() => {});
+  await page.waitForFunction(() => /smoke-promos/.test(document.getElementById('batchSummary')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+  const xlsxUpload = await page.evaluate(() => ({
+    summary: document.getElementById('batchSummary')?.textContent || '',
+    sheetShown: !!document.getElementById('batchSheet')?.checkVisibility?.(),
+  }));
+  await page.waitForFunction(() => !!document.querySelector('#batchWorkspaceFile option[value="batch/smoke-book.xlsx"]'), null, { timeout: 5000 }).catch(() => {});
+  await page.selectOption('#batchWorkspaceFile', 'batch/smoke-book.xlsx', { timeout: 3000 }).catch(() => {});
+  await page.click('#batchOpenFile', { timeout: 3000 }).catch(() => {});
+  await page.waitForFunction(() => /smoke-book/.test(document.getElementById('batchSummary')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+  const xlsxSheet = () => page.evaluate(() => ({
+    summary: document.getElementById('batchSummary')?.textContent || '',
+    warn: document.getElementById('batchSummary')?.classList.contains('warn'),
+    status: document.getElementById('batchStatus')?.textContent || '',
+    shown: !!document.getElementById('batchSheet')?.checkVisibility?.(),
+    options: [...document.querySelectorAll('#batchSheet option')].map((o) => o.textContent).join('|'),
+    value: document.getElementById('batchSheet')?.value,
+    titleSlot: document.querySelector('select[aria-label="Slot for column title"]')?.value,
+  }));
+  const xlsxOpened = await xlsxSheet();
+  await page.selectOption('#batchSheet', '0', { timeout: 3000 }).catch(() => {});
+  const xlsxEmpty = await xlsxSheet();
+  await page.selectOption('#batchSheet', '2', { timeout: 3000 }).catch(() => {});
+  const xlsxPromos = await xlsxSheet();
+  await page.selectOption('#batchSheet', '1', { timeout: 3000 }).catch(() => {});
+  await page.click('#batchAddCards', { timeout: 3000 }).catch(() => {});
+  await page.waitForFunction(() => /added/i.test(document.getElementById('batchStatus')?.textContent || ''), null, { timeout: 8000 }).catch(() => {});
+  const xlsxCards = await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    const { api } = window.TCGForge;
+    (await import('/js/ui/dialogs.js')).closeModal();
+    c.syncActive();
+    const added = c.cardList().slice(-3);
+    await api.trash('batch/smoke-book.xlsx').catch(() => {});
+    return {
+      count: c.cardList().length,
+      titles: added.map((card) => card.values.title).join('|'),
+      rules: added[0]?.values.rules,
+      cost: added.map((card) => card.values.cost ?? '').join('|'),
+      qty: added.map((card) => c.qtyOf(card)).join(),
+    };
+  });
+  check('the batch dialog reads a workbook, offers its sheets and adds the rows as cards',
+    /^1 rows × 1 columns from smoke-promos\.xlsx$/.test(xlsxUpload.summary) && !xlsxUpload.sheetShown
+      && /^3 rows × 4 columns from smoke-book\.xlsx, sheet “Cards” · 1 formula has no saved result/.test(xlsxOpened.summary)
+      && xlsxOpened.warn && xlsxOpened.shown && xlsxOpened.options === 'Notes|Cards|Promos' && xlsxOpened.value === '1'
+      && xlsxOpened.titleSlot === 'title'
+      && xlsxEmpty.value === '1' && /“Notes” has no rows below its header/.test(xlsxEmpty.status) && /sheet “Cards”/.test(xlsxEmpty.summary)
+      && /^1 rows × 1 columns from smoke-book\.xlsx, sheet “Promos”$/.test(xlsxPromos.summary) && !xlsxPromos.warn
+      && xlsxCards.count === 6 && xlsxCards.titles === 'Ember Wyrm|Éowyn|Formula Fox'
+      && xlsxCards.rules === 'Breathes\nfire.' && xlsxCards.cost === '5|0.1|' && xlsxCards.qty === '2,1,1',
+    JSON.stringify({ xlsxUpload, xlsxOpened, xlsxEmpty, xlsxPromos, xlsxCards }));
+
+  // A field whose slot is called `#` (a collector number) took the table's
+  // set-order column: its cells were number buttons and its header sorted by
+  // place in the set.
+  await tableSetup();
+  await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    const { editor } = window.TCGForge;
+    const footer = editor.objects().find((o) => o.tcgSlot === 'footer');
+    const rename = c.beginSlotRename(footer);
+    footer.set('tcgSlot', '#');
+    c.renameSlot(rename, '#');
+    c.cardList().forEach((card, i) => { if (i !== c.activeIndex()) card.values = { ...card.values, '#': `00${i + 1}` }; });
+    footer.set('text', '002');
+    editor.canvas.requestRenderAll();
+  });
+  await tableOpen();
+  const hashHead = await page.evaluate(() => ({
+    cells: document.querySelectorAll('#cardTable [data-cell="#"]').length,
+    goes: document.querySelectorAll('#cardTable .ct-go').length,
+    setOrder: document.querySelectorAll('#cardTable .ct-sort[data-set-order]').length,
+  }));
+  await page.click('#cardTable .ct-sort[data-sort="#"]', { timeout: 3000 }).catch(() => {});
+  const hashSorted = await page.evaluate(() => ({
+    field: document.querySelector('#cardTable .ct-sort[data-sort="#"]')?.closest('th')?.getAttribute('aria-sort'),
+    order: document.querySelector('#cardTable .ct-sort[data-set-order]')?.closest('th')?.getAttribute('aria-sort'),
+    focused: document.activeElement?.dataset?.sort,
+  }));
+  await page.fill('#cardTable [data-cell="#"][data-card="0"]', '007', { timeout: 3000 }).catch(() => {});
+  await tableFoot('Apply');
+  await page.waitForTimeout(400);
+  const hashApplied = await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    c.syncActive();
+    return c.cardList().map((card) => card.values['#']).join('|');
+  });
+  check('a field named # gets its own column in the table, not the set order',
+    hashHead.cells === 3 && hashHead.goes === 3 && hashHead.setOrder === 1
+      && hashSorted.field === 'ascending' && hashSorted.order === 'none' && hashSorted.focused === '#'
+      && hashApplied === '007|002|003',
+    JSON.stringify({ hashHead, hashSorted, hashApplied }));
+
+  // 2.5 copies was taken without a word and rounded to 3, where a sheet or
+  // file reads it as 2.
+  await tableSetup();
+  await tableOpen();
+  await page.fill('#cardTable input[type="number"][data-card="0"]', '2.5', { timeout: 3000 }).catch(() => {});
+  const fractionBox = await page.evaluate(() => ({
+    invalid: document.querySelector('#cardTable input[type="number"][data-card="0"]')?.getAttribute('aria-invalid'),
+    status: document.getElementById('cardTableStatus')?.textContent || '',
+  }));
+  await tableFoot('Apply');
+  await page.waitForTimeout(300);
+  const fractionAfter = await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    (await import('/js/ui/dialogs.js')).closeModal();
+    return c.qtyOf(c.cardList()[0]);
+  });
+  await tableOpen();
+  await page.fill('#cardTable input[type="number"][data-card="0"]', '3', { timeout: 3000 }).catch(() => {});
+  await tableFoot('Apply');
+  await page.waitForTimeout(400);
+  const wholeAfter = await page.evaluate(async () => {
+    const c = await import('/js/core/cards.js');
+    (await import('/js/ui/dialogs.js')).closeModal();
+    return c.qtyOf(c.cardList()[0]);
+  });
+  check('a fraction in the table’s Copies box is refused, not rounded',
+    fractionBox.invalid === 'true' && /not a number is left as it was/.test(fractionBox.status)
+      && fractionAfter === 1 && wholeAfter === 3,
+    JSON.stringify({ fractionBox, fractionAfter, wholeAfter }));
+
+  // Showcase: Save pressed while a Preview draws is done after it, not
+  // dropped; the dialog stays up while the picture is written; and the next
+  // dialog still works.
+  await tableSetup();
+  await page.evaluate(() => {
+    const { api } = window.TCGForge;
+    window.__smokeShowReal = api.exportImage.bind(api);
+    window.__smokeShowSaved = [];
+    window.__smokeShowSlow = 0;
+    api.exportImage = async (args) => {
+      window.__smokeShowWriting = true;
+      await new Promise((resolve) => setTimeout(resolve, window.__smokeShowSlow));
+      window.__smokeShowSaved.push(args.filename);
+      window.__smokeShowWriting = false;
+      return { path: `exports/${args.filename}` };
+    };
+  });
+  await page.click('[data-action="showcase"]');
+  await page.waitForSelector('#showcaseStyle', { timeout: 5000 }).catch(() => {});
+  const bothPressed = await page.evaluate(() => {
+    const buttons = [...document.querySelectorAll('#modalFoot .btn')];
+    buttons.find((b) => b.textContent === 'Preview')?.click();
+    buttons.find((b) => b.textContent === 'Save picture')?.click();
+    return document.getElementById('showcaseStatus')?.textContent || '';
+  });
+  await page.waitForFunction(() => /→|failed/.test(document.getElementById('showcaseStatus')?.textContent || ''), null, { timeout: 20000 }).catch(() => {});
+  const saveAfter = await page.evaluate(() => ({
+    status: document.getElementById('showcaseStatus')?.textContent || '',
+    saved: window.__smokeShowSaved.join(),
+  }));
+  await page.evaluate(() => { window.__smokeShowSlow = 1500; });
+  await showFoot('Save picture');
+  await page.waitForFunction(() => window.__smokeShowWriting === true, null, { timeout: 20000 }).catch(() => {});
+  await showFoot('Close');
+  await page.waitForTimeout(200);
+  const heldOpen = await page.evaluate(() => document.getElementById('modalRoot')?.hidden === false && !!document.getElementById('showcaseStyle'));
+  await page.waitForFunction(() => window.__smokeShowWriting === false, null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(100);
+  const savedTwice = await page.evaluate(() => window.__smokeShowSaved.length);
+  await showFoot('Close');
+  await page.waitForTimeout(200);
+  const closedAfter = await page.evaluate(() => document.getElementById('modalRoot')?.hidden === true);
+  await page.click('[data-action="showcase"]');
+  await page.waitForSelector('#showcaseStyle', { timeout: 5000 }).catch(() => {});
+  await showFoot('Preview');
+  await page.waitForFunction(() => /px|failed/.test(document.getElementById('showcaseStatus')?.textContent || ''), null, { timeout: 20000 }).catch(() => {});
+  const reopened = await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const out = {
+      status: document.getElementById('showcaseStatus')?.textContent || '',
+      preview: !!document.querySelector('#modalBody .batch-preview img'),
+    };
+    api.exportImage = window.__smokeShowReal;
+    for (const key of ['__smokeShowReal', '__smokeShowSaved', '__smokeShowSlow', '__smokeShowWriting']) delete window[key];
+    (await import('/js/ui/dialogs.js')).closeModal();
+    return out;
+  });
+  check('a showcase Save pressed during a Preview is kept, and the dialog waits for the write',
+    /^Drawing cards….* — then saved$/.test(bothPressed)
+      && /^3 cards · .*→ exports\/.*-showcase\.png$/.test(saveAfter.status) && /-showcase\.png$/.test(saveAfter.saved)
+      && heldOpen && savedTwice === 2 && closedAfter
+      && /^3 cards · /.test(reopened.status) && reopened.preview,
+    JSON.stringify({ bothPressed, saveAfter, heldOpen, savedTwice, closedAfter, reopened }));
   await pagesFresh();
 
   /* ---- graceful degradation ------------------------------------------- */

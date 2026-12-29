@@ -102,6 +102,7 @@ web/
     │   ├── fileNames.js card names made from picture file names
     │   ├── setList.js  the set list page written beside an export of every card
     │   ├── batch.js    spreadsheet parsing and set rendering
+    │   ├── workbook.js .xlsx sheets read as rows of cell text
     │   ├── printSheet.js page geometry and sheet composition
     │   ├── bleed.js    bleed made by mirroring a rendered card's edges
     │   ├── finish.js   foil and spot gloss: a rendered finish turned into a print mask
@@ -504,6 +505,23 @@ Restoring per row is what stops state (auto-fit font sizes, swapped art) leaking
 from one card into the next, and the snapshot is restored again in a `finally`
 so a failed row can never leave the user's canvas in a half-edited state.
 History is locked for the duration, so a 200-card run does not flood undo.
+
+Every source becomes rows of strings before anything else sees it:
+`parseTable()` (CSV/TSV) and an `.xlsx` sheet both end in
+`tableFromRecords()`, which names the columns from the first row that is not
+blank, drops blank rows and trims every cell — so a workbook maps and renders
+exactly as the same sheet saved as CSV. `core/workbook.js` (0.47.0) has no
+imports: it finds the zip's central directory, inflates the parts it needs
+with the browser's `DecompressionStream('deflate-raw')` (refusing any part
+that grows past its declared size or 64 MB), and reads the workbook,
+relationships, shared strings and each worksheet with `DOMParser`, matching
+elements by local name so that no namespace address appears in `web/`. A
+cell is read as it was last shown — a formula's saved `<v>`, booleans as
+`TRUE`/`FALSE`, numbers in their shortest form, Excel's `_xHHHH_` escapes
+undone — and a formula without a saved value is counted (`unsaved`) so the
+batch dialog can say so. The dialog keeps the parsed workbook, not the file,
+so choosing another sheet needs no second read; a workspace workbook is
+fetched as bytes through `/files/`, since `/api/read` returns text.
 
 Conditional layers need nothing from the batch renderer either.
 `editor.applyConditions()` shows or hides every layer carrying a `tcgShowIf` by

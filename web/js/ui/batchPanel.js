@@ -19,7 +19,9 @@ import {
   renderRow,
   resolveAsset,
   runBatch,
+  tableFromRecords,
 } from '../core/batch.js';
+import { WORKBOOK_FILE, readWorkbook } from '../core/workbook.js';
 import { addRows, cardList } from '../core/cards.js';
 import { readQuantity } from '../core/printSheet.js';
 import { openModal, toast } from './dialogs.js';
@@ -30,6 +32,9 @@ let mapping = {};
 // Columns the user set to "ignore" by hand, as opposed to ones nothing matched.
 let ignored = new Set();
 let sourceName = '';
+// The workbook a table came from, kept so another of its sheets can be read
+// without loading the file again: `{name, sheets, index}`, or null for CSV.
+let workbook = null;
 let qtyChoice = '';
 let running = false;
 // Rows going into the project; when they update the card on screen, it is
@@ -125,11 +130,26 @@ export function openBatchDialog() {
   const slots = availableSlots();
 
   /* --- data source --- */
-  const fileInput = el('input', { type: 'file', accept: '.csv,.tsv,.txt,.json', hidden: true });
+  const fileInput = el('input', { type: 'file', accept: '.csv,.tsv,.txt,.json,.xlsx', hidden: true });
   const workspaceSelect = el('select', { id: 'batchWorkspaceFile', 'aria-label': 'Spreadsheet in workspace/batch' });
   workspaceSelect.append(el('option', { value: '', text: 'workspace/batch …' }));
 
   const summary = el('div', { class: 'hint', id: 'batchSummary', text: 'No data loaded yet.' });
+  const sheetSelect = el('select', { id: 'batchSheet' });
+  const sheetRow = el('label', { class: 'field', hidden: true }, [el('span', { text: 'Sheet' }), sheetSelect]);
+  on(sheetSelect, 'change', () => {
+    if (!workbook) return;
+    const index = Number(sheetSelect.value);
+    const sheet = workbook.sheets[index];
+    const parsed = tableFromRecords(sheet?.records || []);
+    if (!parsed.rows.length) {
+      // Keep the sheet that has cards rather than leave the dialog empty.
+      sheetSelect.value = String(workbook.index);
+      setStatus(`“${sheet?.name}” has no rows below its header — still reading “${workbook.sheets[workbook.index].name}”.`, 'warn');
+      return;
+    }
+    loadParsed(parsed, workbook.name, slots, { sheets: workbook.sheets, index });
+  });
 
   const source = el('div', { class: 'stack' }, [
     el('div', { class: 'field-row' }, [
@@ -141,9 +161,18 @@ export function openBatchDialog() {
         text: 'Open',
         onClick: async () => {
           if (!workspaceSelect.value) return;
+          const path = workspaceSelect.value;
+          const name = path.split('/').pop();
           try {
-            const res = await api.request(`/api/read?path=${encodeURIComponent(workspaceSelect.value)}`);
-            loadData(res.content, workspaceSelect.value.split('/').pop(), slots);
+            if (WORKBOOK_FILE.test(name)) {
+              // A workbook is bytes, which /api/read (text) would garble.
+              const res = await fetch(api.fileURL(path));
+              if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+              await loadWorkbook(await res.arrayBuffer(), name, slots);
+            } else {
+              const res = await api.request(`/api/read?path=${encodeURIComponent(path)}`);
+              loadData(res.content, name, slots);
+            }
           } catch (err) {
             toast(`Could not read file: ${err.message}`, 'err');
           }
@@ -151,6 +180,7 @@ export function openBatchDialog() {
       }),
     ]),
     summary,
+    sheetRow,
     fileInput,
   ]);
 
@@ -158,7 +188,8 @@ export function openBatchDialog() {
     const file = fileInput.files?.[0];
     if (!file) return;
     try {
-      loadData(await readFileAsText(file), file.name, slots);
+      if (WORKBOOK_FILE.test(file.name)) await loadWorkbook(await file.arrayBuffer(), file.name, slots);
+      else loadData(await readFileAsText(file), file.name, slots);
     } catch (err) {
       toast(`Could not parse ${file.name}: ${err.message}`, 'err');
     }
@@ -299,12 +330,15 @@ export function openBatchDialog() {
   nodes.renderButton = document.querySelector('#modalFoot .btn.primary');
   nodes.mapTable = mapTable;
   nodes.summary = summary;
+  nodes.sheetSelect = sheetSelect;
+  nodes.sheetRow = sheetRow;
   nodes.qtyColumn = qtyColumn;
   nodes.slots = slots;
 
   // The spreadsheet outlives the dialog. A reopened dialog that does not show
   // it again looks empty while Render set still has the whole table behind it
   // — against a mapping aimed at slots this card may no longer have.
+  showSheets();
   showTable(slots);
 
   if (!slots.length) {
@@ -329,18 +363,49 @@ export function openBatchDialog() {
 /* ----------------------------------------------------------------- data --- */
 
 function loadData(text, filename, slots) {
+  loadParsed(parseAny(text, filename), filename, slots);
+}
+
+/**
+ * Read a workbook and take its first sheet that has rows — a front sheet of
+ * notes or an empty Sheet1 left in front is common.
+ */
+async function loadWorkbook(data, filename, slots) {
+  const { sheets } = await readWorkbook(data);
+  const index = sheets.findIndex((sheet) => tableFromRecords(sheet.records).rows.length);
+  if (index < 0) throw new Error('no data rows found on any sheet');
+  loadParsed(tableFromRecords(sheets[index].records), filename, slots, { sheets, index });
+}
+
+function loadParsed(parsed, filename, slots, book = null) {
   // Validate before replacing anything: a headers-only file used to discard
   // the spreadsheet that was already loaded and then report the error.
-  const parsed = parseAny(text, filename);
   if (!parsed.rows.length) throw new Error('no data rows found');
 
   table = parsed;
-  sourceName = filename;
+  workbook = book ? { name: filename, ...book } : null;
+  sourceName = workbook && workbook.sheets.length > 1
+    ? `${filename}, sheet “${workbook.sheets[workbook.index].name}”`
+    : filename;
   ignored = new Set();
   mapping = guessSlots(table.columns, slots);
   qtyChoice = guessQtyColumn(table.columns, slotColumns());
 
+  showSheets();
   showTable(slots);
+}
+
+/** The sheet list, shown only for a workbook with more than one sheet. */
+function showSheets() {
+  if (!nodes.sheetSelect) return;
+  const several = !!workbook && workbook.sheets.length > 1;
+  nodes.sheetRow.hidden = !several;
+  nodes.sheetSelect.innerHTML = '';
+  if (!several) return;
+  workbook.sheets.forEach((sheet, index) => {
+    nodes.sheetSelect.append(el('option', { value: String(index), text: sheet.name }));
+  });
+  nodes.sheetSelect.value = String(workbook.index);
 }
 
 /** The columns the mapping sends to a slot. */
@@ -367,8 +432,13 @@ function showTable(slots) {
   Object.assign(mapping, guessSlots(open, slots, kept));
   if (!table.columns.includes(qtyChoice)) qtyChoice = guessQtyColumn(table.columns, slotColumns());
 
+  const unsaved = workbook?.sheets[workbook.index]?.unsaved || 0;
   nodes.summary.textContent =
-    `${table.rows.length} rows × ${table.columns.length} columns from ${sourceName}`;
+    `${table.rows.length} rows × ${table.columns.length} columns from ${sourceName}` +
+    (unsaved
+      ? ` · ${unsaved} ${unsaved === 1 ? 'formula has' : 'formulas have'} no saved result and ${unsaved === 1 ? 'reads' : 'read'} as empty — open the workbook in a spreadsheet program and save it`
+      : '');
+  nodes.summary.classList.toggle('warn', !!unsaved);
   renderMapping(slots);
   renderQtyChoice();
 

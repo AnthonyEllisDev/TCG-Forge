@@ -164,6 +164,9 @@ it.
 - **Showcase pictures** (0.46.0) — some of the project's cards set out as one
   picture, fanned as a hand or in a row on a reflecting floor, for a
   rulebook or a set announcement. See [`SHOWCASE.md`](SHOWCASE.md).
+- **Excel workbooks** (0.47.0) — the batch generator reads `.xlsx` files
+  directly, any sheet of them, with no CSV copy in between. See
+  [`BATCH.md`](BATCH.md#excel-workbooks).
 
 ## Next
 

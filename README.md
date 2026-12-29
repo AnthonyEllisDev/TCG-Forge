@@ -156,9 +156,10 @@ one picture — fanned as a hand for a rulebook, or in a row on a reflecting
 floor for a set announcement — drawn exactly as they export, on a transparent
 or coloured background. See [`docs/SHOWCASE.md`](docs/SHOWCASE.md).
 
-**Whole sets from a spreadsheet.** Point the batch generator at a CSV, map the
-columns to slots once, and render the set into `workspace/exports/` — with a
-preview, a progress log and a cancel button. See [`docs/BATCH.md`](docs/BATCH.md).
+**Whole sets from a spreadsheet.** Point the batch generator at a CSV or an
+Excel workbook (any sheet of it), map the columns to slots once, and render the
+set into `workspace/exports/` — with a preview, a progress log and a cancel
+button. See [`docs/BATCH.md`](docs/BATCH.md).
 
 **A whole set in one project.** A strip of cards under the canvas: every card
 shares the layout and keeps its own words and artwork, so a set-wide change is
@@ -211,7 +212,7 @@ workspace/
 │   └── fonts/         .ttf / .otf / .woff / .woff2, and the icon font
 ├── templates/         reusable layouts (.json)
 ├── projects/          saved projects — one card or a whole set (.json)
-├── batch/             spreadsheets for batch generation (.csv / .json)
+├── batch/             spreadsheets for batch generation (.csv / .xlsx / .json)
 └── exports/           rendered PNG / JPEG
 ```
 

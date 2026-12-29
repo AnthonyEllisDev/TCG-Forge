@@ -18,12 +18,42 @@ a row fails or you cancel halfway.
 
 ## 1 · Data
 
-Load a `.csv`, `.tsv` or `.json` file from anywhere on your disk, or drop it
-into `workspace/batch/` and pick it from the list.
+Load a `.csv`, `.tsv`, `.json` or Excel `.xlsx` file from anywhere on your
+disk, or drop it into `workspace/batch/` and pick it from the list.
 
 The CSV parser handles quoted fields, escaped quotes (`""`) and newlines inside
 quotes, so exports from Excel, Numbers, Google Sheets and LibreOffice work
 as-is. The delimiter is detected from the header row (`,` `;` tab `|`).
+
+### Excel workbooks
+
+An `.xlsx` file is read as it is — no need to save a CSV copy after every
+change, or to remember which sheet it came from. Anything that writes `.xlsx`
+works: Excel, Google Sheets (*File → Download → Microsoft Excel*), Numbers
+(*Export To → Excel*) and LibreOffice (*Save As → Excel 2007-365*).
+
+- **The first sheet with rows is read.** A front sheet of notes, or an empty
+  `Sheet1` left in front, is passed over. When the workbook has more than one
+  sheet a **Sheet** list appears under the file name; choosing another reads
+  that sheet and guesses its mapping afresh. A sheet with nothing below its
+  header is refused and the one already loaded is kept.
+- **Cells are read as the spreadsheet last showed them.** A formula gives the
+  value it had when the file was saved; `TRUE`/`FALSE` stay words; a number
+  is written the short way (`0.1`, not `0.10000000000000001`); a line break
+  inside a cell is a line break on the card. Fonts, colours and merged cells
+  are not read.
+- **A formula with no saved result reads as empty, and the summary says how
+  many.** Files saved by a spreadsheet program always carry the result; a file
+  written by a script may not. Open it in a spreadsheet program and save it.
+- **Dates arrive as the number Excel stores** (`45291` for 1 January 2024).
+  Format a date column as text in the sheet if a card shows one.
+- Password-protected workbooks, and the older binary `.xls` format, are not
+  read; save as `.xlsx` or CSV.
+
+The workbook is unpacked by the browser itself (the same compression every
+`.zip` uses), so nothing is installed and nothing leaves the machine.
+
+### JSON
 
 JSON is accepted as an array of objects:
 

@@ -22,8 +22,6 @@ import { openModal, toast } from './dialogs.js';
 
 const SIZES = { '0.5': 'Half the card size', '1': 'The card size' };
 
-let busy = false;
-
 export function initShowcasePanel() {
   on(document, 'click', (e) => {
     if (e.target.closest('[data-action="showcase"]')) openShowcaseDialog();
@@ -63,6 +61,13 @@ export function openShowcaseDialog() {
   const fit = el('p', { class: 'hint', id: 'showcaseFit' });
   const status = el('div', { class: 'hint', id: 'showcaseStatus', text: 'Choose a style and press Preview.' });
   const preview = el('div', { class: 'batch-preview' });
+
+  // One drawing at a time, kept by this dialog: a flag shared between dialogs
+  // outlived a closed one and left the next doing nothing.
+  let busy = false;
+  // Save pressed while a preview draws: the user asked for a file, so it is
+  // made once the preview is done rather than dropped.
+  let saveAfter = false;
 
   /** The ids to draw, in set order, at most the picture's limit. */
   function chosenIds() {
@@ -110,7 +115,9 @@ export function openShowcaseDialog() {
     title: 'Showcase picture',
     wide: true,
     body,
-    canClose: () => !isRendering() || 'Still drawing the cards — close the dialog once they are done.',
+    // Not while the picture is being written either: its result, or its
+    // failure, is told in this dialog.
+    canClose: () => (!isRendering() && !busy) || 'Still making the picture — close the dialog once it is done.',
     buttons: [
       { label: 'Close', onClick: (close) => close() },
       { label: 'Preview', onClick: () => run({ save: false }) },
@@ -119,10 +126,18 @@ export function openShowcaseDialog() {
   });
 
   async function run({ save }) {
-    if (busy) return;
+    if (busy) {
+      if (save) {
+        saveAfter = true;
+        status.textContent = `${status.textContent.replace(/ — then saved$/, '')} — then saved`;
+      }
+      return;
+    }
     busy = true;
+    saveAfter = false;
     try {
       status.className = 'hint';
+      status.textContent = 'Drawing cards…';
       state.set('lastShowcaseStyle', style.value);
       const { ids, offered } = chosenIds();
       if (!ids.length) throw new Error('there are no cards to show');
@@ -134,7 +149,7 @@ export function openShowcaseDialog() {
         onProgress: ({ status: step, total }) => {
           if (step !== 'working') return;
           drawn += 1;
-          status.textContent = `Drawing cards… ${drawn} / ${total}`;
+          status.textContent = `Drawing cards… ${drawn} / ${total}${saveAfter ? ' — then saved' : ''}`;
         },
       });
       const built = await buildShowcase(urls, {
@@ -148,10 +163,11 @@ export function openShowcaseDialog() {
       preview.append(el('img', { src: dataURL, alt: `Showcase of ${built.shown} cards` }));
       const more = offered > built.shown ? ` (the first ${built.shown} of ${offered})` : '';
       const summary = `${built.shown} ${built.shown === 1 ? 'card' : 'cards'}${more} · ${built.plan.width} × ${built.plan.height} px`;
-      if (!save) {
+      if (!save && !saveAfter) {
         status.textContent = summary;
         return;
       }
+      saveAfter = false;
       const filename = `${slugify(state.project.name, 'cards')}${SHOWCASE_FILE_SUFFIX}`;
       let where = 'your downloads';
       if (api.online) {
@@ -162,6 +178,7 @@ export function openShowcaseDialog() {
       status.textContent = `${summary} → ${where}`;
       toast(`Showcase picture saved to ${where}`, 'ok', 5000);
     } catch (err) {
+      saveAfter = false;
       status.className = 'hint warn';
       status.textContent = `Showcase failed: ${err.message}`;
     } finally {
