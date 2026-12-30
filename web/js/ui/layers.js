@@ -6,6 +6,7 @@ import { editor, parseShowIf } from '../core/editor.js';
 import { kindOf, labelOf } from '../core/objects.js';
 import { cleanFinish, finishLabel } from '../core/finish.js';
 import { deleteSelection, groupSelection } from './toolbar.js';
+import { qrLevel } from '../core/qrLayer.js';
 
 const KIND_BADGE = {
   text: 'T',
@@ -49,7 +50,7 @@ function rowsKey(objects) {
   return objects
     .map((obj) => [kindOf(obj), labelOf(obj), obj.tcgSlot || '', obj.tcgShowIf || '',
       obj.tcgNumbering || '', obj.visible === false, obj.selectable === false, !!obj.tcgBase,
-      obj.tcgFinish || '', !!obj.tcgNoPrint].join('\u0001'))
+      obj.tcgFinish || '', !!obj.tcgNoPrint, obj.tcgQr || ''].join('\u0001'))
     .join('\u0002');
 }
 
@@ -131,6 +132,14 @@ function render({ force = false } = {}) {
         class: 'layer-slot layer-finish',
         text: finishLabel(finish).toLowerCase(),
         title: `${finishLabel(finish)} — exported as a mask beside the card`,
+      }));
+    }
+    const qr = qrLevel(obj);
+    if (qr) {
+      row.append(el('span', {
+        class: 'layer-slot',
+        text: 'qr',
+        title: `Drawn as a QR code of its words (correction level ${qr})`,
       }));
     }
     if (obj.tcgNoPrint) {

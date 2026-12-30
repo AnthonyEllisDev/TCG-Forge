@@ -14441,6 +14441,236 @@ try {
     JSON.stringify({ bothPressed, saveAfter, heldOpen, savedTwice, closedAfter, reopened }));
   await pagesFresh();
 
+  /* ---- 0.48.0: QR codes from a card's words; batch runs keep their table ---- */
+  // The encoder against codes made by an independent implementation (hashes
+  // of the module rows), across levels, a multi-byte text and a version big
+  // enough to carry version information.
+  const qrEncoded = await page.evaluate(async () => {
+    const { encodeQR, qrCapacity } = await import('/js/core/qr.js');
+    const hash = async (rows) => {
+      const bytes = new TextEncoder().encode(rows.join('\n'));
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      return [...digest].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+    };
+    const cases = [
+      ['Ember Wyrm', 'M'], ['tcgforge.example/cards/ember-wyrm?ref=print', 'Q'],
+      ['Éowyn ✦ {gem}', 'H'], ['0123456789'.repeat(30), 'L'],
+    ];
+    const out = [];
+    for (const [text, level] of cases) {
+      const code = encodeQR(text, level);
+      const rows = Array.from({ length: code.size }, (_, y) => Array.from(code.modules.slice(y * code.size, (y + 1) * code.size)).join(''));
+      out.push(`${level}${code.version}m${code.mask}:${await hash(rows)}`);
+    }
+    let refused = '';
+    try { encodeQR('x'.repeat(qrCapacity('H') + 1), 'H'); } catch (err) { refused = err.message; }
+    const fits = encodeQR('x'.repeat(qrCapacity('H')), 'H').version;
+    return { out, refused, fits, capacity: ['L', 'M', 'Q', 'H'].map(qrCapacity) };
+  });
+  check('a QR code is the standard code for its words, at every level and size',
+    qrEncoded.out.join() === 'M1m2:bc3fb50a8f46aff1,Q4m6:1e1240856b958167,H3m2:664c00ceca75f495,L11m2:8be19a39c1201091'
+      && /more than a QR code holds at level H \(1273\)/.test(qrEncoded.refused) && qrEncoded.fits === 40
+      && qrEncoded.capacity.join() === '2953,2331,1663,1273',
+    JSON.stringify(qrEncoded));
+
+  // A text layer turned into a code from Properties, given a slot: every card
+  // draws its own link, module for module, in every render; the layer comes
+  // back from a save as a code.
+  await tableSetup();
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const o = editor.insert('text');
+    o.set({ text: 'placeholder words that are long enough to widen the box', left: 470, top: 780, tcgSlot: 'link', tcgName: 'Link' });
+    editor.canvas.setActiveObject(o);
+    editor.emitSelection();
+    editor.touch();
+  });
+  await page.waitForTimeout(200);
+  await page.selectOption('#pQr', 'M');
+  await page.waitForTimeout(200);
+  const qrTurnedOn = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const o = editor.findBySlot('link')[0];
+    const ids = c.cardList().map((card) => card.id);
+    await c.editCards([
+      { id: ids[0], values: { link: 'tcgforge.example/ember' } },
+      { id: ids[1], values: { link: 'tcgforge.example/ash-hound?ref=print' } },
+    ]);
+    const row = [...document.querySelectorAll('#layerList .layer-row')].find((r) => /Link/.test(r.textContent));
+    return {
+      level: o.tcgQr, square: Math.round(o.width) === Math.round(o.height), width: Math.round(o.width),
+      light: o.backgroundColor, ink: o.fill, editable: o.editable,
+      badge: !!row && [...row.querySelectorAll('.layer-slot')].some((b) => b.textContent === 'qr'),
+      lightRow: !document.getElementById('pQrLightRow').hidden,
+    };
+  });
+  const qrRead = () => page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const { encodeQR } = await import('/js/core/qr.js');
+    const { QUIET_ZONE } = await import('/js/core/qrLayer.js');
+    const { urls } = await c.renderCardsByIds({ onlyIds: c.cardList().map((card) => card.id) });
+    const o = editor.findBySlot('link')[0];
+    const box = { left: o.aCoords.tl.x, top: o.aCoords.tl.y, side: o.width * o.scaleX };
+    const links = c.cardList().map((card) => card.values?.link || '');
+    const out = [];
+    for (const [i, url] of urls.entries()) {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, img.width, img.height).data;
+      const dark = (x, y) => {
+        const at = (Math.round(y) * img.width + Math.round(x)) * 4;
+        return data[at] + data[at + 1] + data[at + 2] < 384;
+      };
+      if (!links[i]) {
+        // No words: the white square and nothing on it.
+        const mid = box.side / 2;
+        out.push(dark(box.left + mid, box.top + mid) ? 'ink' : 'blank');
+        continue;
+      }
+      const code = encodeQR(links[i], o.tcgQr);
+      const unit = box.side / (code.size + QUIET_ZONE * 2);
+      let wrong = 0;
+      for (let y = 0; y < code.size; y += 1) {
+        for (let x = 0; x < code.size; x += 1) {
+          const cx = box.left + (QUIET_ZONE + x + 0.5) * unit;
+          const cy = box.top + (QUIET_ZONE + y + 0.5) * unit;
+          if (dark(cx, cy) !== !!code.modules[y * code.size + x]) wrong += 1;
+        }
+      }
+      const margin = dark(box.left + unit * 1.5, box.top + unit * 1.5);
+      out.push(`${code.version}:${wrong}${margin ? '+margin-ink' : ''}`);
+    }
+    return out;
+  });
+  const qrCards = await qrRead();
+  const qrReopened = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const p = await import('/js/core/project.js');
+    const c = await import('/js/core/cards.js');
+    const data = JSON.parse(JSON.stringify(await p.serializeProject({ embed: false })));
+    await p.openProjectData(data);
+    const o = editor.findBySlot('link')[0];
+    return { level: o?.tcgQr, square: !!o && Math.round(o.width) === Math.round(o.height), editable: o?.editable };
+  });
+  const qrCardsAfter = await qrRead();
+  check('a text layer drawn as a QR code holds each card\'s own words, module for module, through a save',
+    qrTurnedOn.level === 'M' && qrTurnedOn.square && qrTurnedOn.width === 225 && qrTurnedOn.light === '#ffffff'
+      && qrTurnedOn.ink === '#000000' && qrTurnedOn.editable === false && qrTurnedOn.badge && qrTurnedOn.lightRow
+      && /^2:0,3:0,blank$/.test(qrCards.join()) && qrCardsAfter.join() === qrCards.join()
+      && qrReopened.level === 'M' && qrReopened.square && qrReopened.editable === false,
+    JSON.stringify({ qrTurnedOn, qrCards, qrReopened, qrCardsAfter }));
+
+  // Words a code cannot hold are reported like text that does not fit, and
+  // the layer goes back to words when it is turned off.
+  const qrTooLongState = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const o = editor.findBySlot('link')[0];
+    const id = c.cardList()[c.activeIndex()].id;
+    await c.editCards([{ id, values: { link: 'w'.repeat(2400) } }]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const q = editor.findBySlot('link')[0];
+    const out = {
+      reported: editor.overflowing().includes(q),
+      notice: !document.getElementById('cardOverflow')?.hidden && /Link/.test(document.getElementById('cardOverflow')?.textContent || ''),
+    };
+    await c.editCards([{ id, values: { link: 'short' } }]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    out.cleared = !editor.overflowing().length;
+    return out;
+  });
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    editor.canvas.setActiveObject(editor.findBySlot('link')[0]);
+    editor.emitSelection();
+  });
+  await page.waitForTimeout(150);
+  await page.selectOption('#pQr', '');
+  await page.waitForTimeout(150);
+  const qrOff = await page.evaluate(() => {
+    const o = window.TCGForge.editor.findBySlot('link')[0];
+    return { level: o.tcgQr ?? null, light: o.backgroundColor, editable: o.editable, text: o.text,
+      flat: o.height < o.width, hint: document.getElementById('pQrHint').hidden };
+  });
+  check('words too long for a QR code are reported, and a code turned off is words again',
+    qrTooLongState.reported && qrTooLongState.notice && qrTooLongState.cleared
+      && qrOff.level === null && qrOff.light === '' && qrOff.editable === true && qrOff.text === 'short' && qrOff.flat && qrOff.hint,
+    JSON.stringify({ qrTooLongState, qrOff }));
+  await pagesFresh();
+
+  // A run draws the table it started with: a column switched to another slot
+  // mid-run does not change the cards still to come, and another table cannot
+  // be loaded under it.
+  await page.evaluate(() => {
+    const { api, editor } = window.TCGForge;
+    window.__smokeHeldReal = api.exportImage.bind(api);
+    window.__smokeHeldTitles = [];
+    api.exportImage = async (args) => {
+      window.__smokeHeldTitles.push(editor.findBySlot('title')[0]?.text || '');
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      return { path: `exports/smoke-batch-held/${args.filename}` };
+    };
+  });
+  await page.click('[data-action="batch"]');
+  await page.waitForSelector('#batchSummary', { timeout: 5000 }).catch(() => {});
+  const batchHeldInput = await page.$('#modalBody input[type="file"]');
+  await batchHeldInput.setInputFiles({ name: 'held.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('title,rules\nAlpha One,a\nBeta Two,b\nGamma Three,c\nDelta Four,d\n') });
+  await page.waitForTimeout(300);
+  await page.fill('input[placeholder="e.g. core-set"]', 'smoke-batch-held');
+  await page.click('#modalFoot .btn.primary');
+  await page.waitForFunction(() => window.__smokeHeldTitles.length >= 1, null, { timeout: 10000 }).catch(() => {});
+  await page.selectOption('[aria-label="Slot for column title"]', '-');
+  await batchHeldInput.setInputFiles({ name: 'other.csv', mimeType: 'text/csv', buffer: Buffer.from('title,rules\nOnly,a\n') });
+  await page.waitForTimeout(200);
+  const batchHeldDuring = await page.evaluate(() => ({
+    summary: document.getElementById('batchSummary').textContent,
+    toasts: [...document.querySelectorAll('.toast')].map((t) => t.textContent).join(' | '),
+  }));
+  await page.waitForFunction(() => document.querySelector('#modalFoot .btn.primary')?.textContent === 'Render set', null, { timeout: 30000 }).catch(() => {});
+  const batchHeldAfter = await page.evaluate(async () => {
+    const { api } = window.TCGForge;
+    const out = {
+      titles: window.__smokeHeldTitles.join('|'),
+      readout: document.querySelector('#modalBody .readout')?.textContent || '',
+      toasts: [...document.querySelectorAll('.toast')].map((t) => t.textContent).join(' | '),
+    };
+    api.exportImage = window.__smokeHeldReal;
+    delete window.__smokeHeldReal;
+    delete window.__smokeHeldTitles;
+    (await import('/js/ui/dialogs.js')).closeModal();
+    await api.trash('exports/smoke-batch-held').catch(() => {});
+    return out;
+  });
+  check('a batch run keeps the rows and mapping it started with',
+    batchHeldAfter.titles === 'Alpha One|Beta Two|Gamma Three|Delta Four'
+      && /4 rows × 2 columns from held\.csv/.test(batchHeldDuring.summary) && /Wait for the run to finish/.test(batchHeldDuring.toasts)
+      && /4 \/ 4/.test(batchHeldAfter.readout) && /Batch complete: 4 of 4 cards from held\.csv/.test(batchHeldAfter.toasts),
+    JSON.stringify({ batchHeldDuring, batchHeldAfter }));
+  await pagesFresh();
+
+  // A damaged row number is refused at once, not by building billions of rows.
+  const hugeBook = makeBook([{ name: 'Cards', rows: '<row r="1"><c r="A1" t="s"><v>0</v></c></row><row r="4294967295"><c r="A4294967295" t="s"><v>1</v></c></row>' }]);
+  const hugeRead = await page.evaluate(async (b64) => {
+    const { readWorkbook } = await import('/js/core/workbook.js');
+    const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+    const started = performance.now();
+    let error = '';
+    try { await readWorkbook(bytes); } catch (err) { error = err.message; }
+    return { error, ms: Math.round(performance.now() - started) };
+  }, hugeBook.toString('base64'));
+  check('a workbook row past the last a spreadsheet can hold is refused at once',
+    /damaged.*row 4294967295/.test(hugeRead.error) && hugeRead.ms < 3000, JSON.stringify(hugeRead));
+  await pagesFresh();
+
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();
   await offlinePage.goto(BASE, { waitUntil: 'networkidle' });

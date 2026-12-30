@@ -487,6 +487,10 @@
               <label class="field" title="Where short words sit in the auto-fit box. Words that fill the box start at the top."><span>Words in the box</span>
                 <select id="pVAlign" aria-describedby="pVAlignHint"></select></label>
               <p class="hint" id="pVAlignHint">Needs <i>Auto-fit text to box</i>. Arced text stays at the top.</p>
+              <label class="field" title="Draw the words as a QR code a phone can follow"><span>Draw the words as</span>
+                <select id="pQr" aria-describedby="pQrHint"></select></label>
+              <label class="check" id="pQrLightRow" hidden><input type="checkbox" id="pQrLight"> White behind the code</label>
+              <p class="hint" id="pQrHint" hidden>The code fills a square box, with the clear margin readers need, in the layer's colour. Type a link or any words; with a field slot each card holds its own. A higher level still reads when part of the code is covered or worn, but needs a bigger box.</p>
               <label class="field"><span>Field slot (for templates)</span>
                 <input type="text" id="pSlot" class="search" placeholder="e.g. title, rules, cost" spellcheck="false"></label>
               <label class="field"><span>Choices, one per line</span>

@@ -104,7 +104,11 @@ art, wrapped lines running parallel (see
 [`docs/TEMPLATES.md`](docs/TEMPLATES.md#arced-text)). And words inside a
 line can be bold or italic — `<b>Flying</b>`, `<i>(reminder text)</i>` —
 typed into a field or a spreadsheet cell, or with **Ctrl+B / Ctrl+I** (see
-[`docs/TEMPLATES.md`](docs/TEMPLATES.md#bold-and-italic-words)).
+[`docs/TEMPLATES.md`](docs/TEMPLATES.md#bold-and-italic-words)). A text layer
+can be drawn as a **QR code** of its words instead — a link to a rules video,
+a playtest form or the card's own page — and with a field slot every card
+carries its own, filled from Card Fields or a spreadsheet column like any
+other field (see [`docs/TEMPLATES.md`](docs/TEMPLATES.md#qr-codes)).
 
 **Icons in the rules text.** Type `{gem}` or `{element-fire}` into a field, a
 spreadsheet cell or the card itself, or pick from the **Icons** palette, and the
@@ -261,7 +265,7 @@ template…**. Your slots become that template's form fields.
 | Document | What is in it |
 | --- | --- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the app is put together, module by module |
-| [`docs/TEMPLATES.md`](docs/TEMPLATES.md) | Template and project file format, slot system |
+| [`docs/TEMPLATES.md`](docs/TEMPLATES.md) | Template and project file format, slot system, QR codes |
 | [`docs/LAYOUT.md`](docs/LAYOUT.md) | Aligning, matching sizes and distributing layers; texture fills; rulers and guides; layers that are not printed |
 | [`docs/CARDS.md`](docs/CARDS.md) | Multi-card projects: one layout, a list of cards |
 | [`docs/BATCH.md`](docs/BATCH.md) | Generating a whole set from a spreadsheet |

@@ -257,6 +257,50 @@ many lines they run to.
 It is stored as `tcgVAlign` on the layer, `"middle"` or `"bottom"` (nothing
 for the top). A build from before 0.42.0 puts the words at the top.
 
+## QR codes
+
+A text layer can be drawn as a QR code of its words, for a phone to follow:
+a link to a rules video, a playtest feedback form, a card's page in an
+online card list. Select the layer and choose a **QR code** in *Properties →
+Typography → Draw the words as*. Everything that works on words works on the
+code: give the layer a field slot and each card holds its own link in Card
+Fields, in the card table, in a spreadsheet column for a batch run or *Add
+rows as cards*, and in the strip filter. Every export, print sheet, card page
+and tabletop sheet draws each card's own code.
+
+- **The four choices** are the standard's error correction levels: low
+  (7 % of the code can be lost and it still reads), medium (15 %), high
+  (25 %) and highest (30 %). Higher levels read through scuffs, sleeves and
+  an icon printed over the middle, but need more modules for the same
+  words, so a bigger box. Medium suits most cards.
+- **The box is square** — as tall as it is wide — and holds the clear
+  margin four modules wide that readers need round a code. Resize it by its
+  width. A code turned on is given at most 30 % of the card's shorter side
+  (225 px on a poker card); give it more room on the card if it will be
+  scanned from across a table.
+- **Dark on light.** The modules are drawn in the layer's colour, on its
+  background colour — white when the code is turned on. A light layer
+  colour is changed to black then, since a pale code on white does not read.
+  Untick *White behind the code* to put the code straight on the card, and
+  keep enough contrast if you do. A gradient or texture fill draws the code
+  in black.
+- **Words a code cannot hold** (more than 2,953 bytes at the lowest level,
+  1,273 at the highest — a link is far less) draw as a red crossed box, are
+  outlined on the card and are named with *Text that does not fit* in Card
+  Fields and when the cards are exported.
+- Bold and italic tags are left out of the code; a code's words are typed in
+  Card Fields or Properties, not on the canvas. Auto-fit, the arc and *Words
+  in the box* do not apply to a code. Words are encoded as UTF-8, which every
+  phone reader takes; there is no special Wi-Fi or contact format — type the
+  text such a code holds (`WIFI:S:…;T:WPA;P:…;;`) and it is encoded as it is.
+- Print at 300 dpi or more and keep each module at least about 0.4 mm
+  across: a 225 px code holding a 40-character link at medium is fine on a
+  poker card.
+
+It is stored as `tcgQr` on the layer, `"L"`, `"M"`, `"Q"` or `"H"` (nothing
+for words); the code itself is never saved, only worked out from the words.
+A build from before 0.48.0 draws the layer's words.
+
 ## Template file
 
 `workspace/templates/<id>.json`

@@ -11,6 +11,8 @@ import { collapseIcons, expandIcons } from './icons.js';
 import { arcGeometry, cleanArc, textHeightOf } from './arc.js';
 import { cleanPlace, wordsDrop } from './textPlace.js';
 import { canTexture, cleanTexture, texturesReady } from './texture.js';
+import { QR_LIGHT, qrLevel, qrTooLong } from './qrLayer.js';
+import { cleanLevel } from './qr.js';
 import { plainText } from './markup.js';
 import { FINISHES, cleanFinish } from './finish.js';
 import { alphaOf, cropToBox, refitGradient, withAlpha } from './effects.js';
@@ -1101,7 +1103,8 @@ class Editor {
    * overflowing() says so rather than printing them unreadably small.
    */
   autoFitText(obj) {
-    if (!obj || !obj.tcgAutoFit) return;
+    // A code is drawn to fill its box whatever the size of its words.
+    if (!obj || !obj.tcgAutoFit || qrLevel(obj)) return;
     // An arced box is taller by its bend; only the words are fitted.
     const target = obj.tcgFitHeight || textHeightOf(obj);
     const maxSize = obj.tcgFitSize || obj.fontSize;
@@ -1144,6 +1147,39 @@ class Editor {
     if (cleanPlace(obj.tcgVAlign) === value) return false;
     obj.set('tcgVAlign', value);
     this.measureText(obj);
+    return true;
+  }
+
+  /**
+   * Draw a text box as a QR code of its words at error correction `level`
+   * (`'L'`, `'M'`, `'Q'`, `'H'`), or as words again for anything else
+   * (core/qrLayer.js). Layout, like the arc. Turning it on gives the code a
+   * white background if the layer has none, which readers need; turning it
+   * off takes that white away again. Returns whether anything changed; the
+   * caller records the undo step.
+   */
+  setQrCode(obj, level) {
+    if (obj?.type !== 'textbox') return false;
+    const value = cleanLevel(level);
+    const was = cleanLevel(obj.tcgQr);
+    if (was === value) return false;
+    obj.set('tcgQr', value);
+    if (value && !was) {
+      if (!obj.backgroundColor) obj.set('backgroundColor', QR_LIGHT);
+      // Readers want dark on light: a light title colour would draw the code
+      // white on its own white.
+      if (!isDarkInk(obj.fill)) obj.set('fill', '#000000');
+      // A text box is as wide as its words, and a link is one long word.
+      const side = Math.round(Math.min(state.card.width, state.card.height) * QR_SHARE);
+      if (obj.width > side) obj.set('width', side);
+    }
+    if (!value && obj.backgroundColor === QR_LIGHT) obj.set('backgroundColor', '');
+    obj.editable = !value && !numberingOf(obj);
+    if (!value && obj.tcgAutoFit) this.autoFitText(obj);
+    obj.initDimensions();
+    obj.setCoords();
+    obj.dirty = true;
+    this.canvas?.requestRenderAll();
     return true;
   }
 
@@ -1420,7 +1456,9 @@ class Editor {
     for (const obj of this.objects()) {
       if (!isTextObject(obj)) continue;
       const pattern = numberingOf(obj);
-      obj.editable = !pattern;
+      // A code's words are typed in Card Fields; on the canvas there is no
+      // text to put a caret in.
+      obj.editable = !pattern && !qrLevel(obj);
       if (!pattern) continue;
       let text = formatNumbering(pattern, number);
       if (obj.tcgUppercase) text = text.toUpperCase();
@@ -1802,12 +1840,24 @@ function isVectorPicture(obj) {
   return /^data:image\/svg\+xml/i.test(src) || /\.svgz?(?:[?#].*)?$/i.test(src);
 }
 
+/** How much of the card's shorter side a code turned on is given at most. */
+const QR_SHARE = 0.3;
+
+/** Whether a fill is a plain colour dark enough for a code's modules. */
+function isDarkInk(fill) {
+  if (typeof fill !== 'string' || !fill) return false;
+  const [r, g, b] = new fabric.Color(fill).getSource();
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
+}
+
 /**
  * Whether a fitted layer's words are taller than its box. Auto-fit only
  * leaves them so at its floor, so this is "would not fit at the smallest
  * size". A layer without a fit height has no box to overflow.
  */
 function textOverflows(obj) {
+  // A QR code that cannot hold its words is the same kind of failure.
+  if (qrLevel(obj)) return qrTooLong(obj);
   if (!obj?.tcgAutoFit || !isTextObject(obj) || !(obj.tcgFitHeight > 0)) return false;
   return textHeightOf(obj) > obj.tcgFitHeight + 0.5;
 }

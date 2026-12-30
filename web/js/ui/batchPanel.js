@@ -118,6 +118,16 @@ function setProgress(done, total) {
   nodes.count.textContent = total ? `${done} / ${total}` : '';
 }
 
+/**
+ * A run or an add reads the table it started with; a table loaded meanwhile
+ * would leave its progress and summary describing rows it never drew.
+ */
+function heldByRun() {
+  if (!running && !adding) return false;
+  toast('Wait for the run to finish, or cancel it, before loading another table.', 'warn');
+  return true;
+}
+
 function logLine(text, kind = '') {
   if (!nodes.log) return;
   nodes.log.append(el('div', { class: `log-line ${kind}`, text }));
@@ -139,6 +149,10 @@ export function openBatchDialog() {
   const sheetRow = el('label', { class: 'field', hidden: true }, [el('span', { text: 'Sheet' }), sheetSelect]);
   on(sheetSelect, 'change', () => {
     if (!workbook) return;
+    if (heldByRun()) {
+      sheetSelect.value = String(workbook.index);
+      return;
+    }
     const index = Number(sheetSelect.value);
     const sheet = workbook.sheets[index];
     const parsed = tableFromRecords(sheet?.records || []);
@@ -160,7 +174,7 @@ export function openBatchDialog() {
         id: 'batchOpenFile',
         text: 'Open',
         onClick: async () => {
-          if (!workspaceSelect.value) return;
+          if (!workspaceSelect.value || heldByRun()) return;
           const path = workspaceSelect.value;
           const name = path.split('/').pop();
           try {
@@ -187,6 +201,10 @@ export function openBatchDialog() {
   on(fileInput, 'change', async () => {
     const file = fileInput.files?.[0];
     if (!file) return;
+    if (heldByRun()) {
+      fileInput.value = '';
+      return;
+    }
     try {
       if (WORKBOOK_FILE.test(file.name)) await loadWorkbook(await file.arrayBuffer(), file.name, slots);
       else loadData(await readFileAsText(file), file.name, slots);
@@ -548,7 +566,8 @@ async function addAsCards() {
   }
   adding = true;
   try {
-    const { added, updated, missing } = await addRows(table.rows, mapping, resolveAsset, { qtyColumn: qtyChoice });
+    // A copy: the mapping lists stay live while the rows are added.
+    const { added, updated, missing } = await addRows(table.rows, { ...mapping }, resolveAsset, { qtyColumn: qtyChoice });
     const done = [
       updated ? `Updated ${updated} ${updated === 1 ? 'card' : 'cards'}` : '',
       added || !updated ? `${updated ? 'added' : 'Added'} ${added} ${added === 1 ? 'card' : 'cards'}` : '',
@@ -583,34 +602,41 @@ async function start(options) {
     return;
   }
 
+  // The run keeps what it started with: the mapping lists stay live, and a
+  // column switched to another slot mid-run must not change the cards still
+  // to come.
+  const { rows } = table;
+  const runMapping = { ...mapping };
+  const runSource = sourceName;
+
   running = true;
   cancelRequested = false;
   nodes.log.innerHTML = '';
   nodes.renderButton.textContent = 'Cancel';
   state.set('lastExportScale', options.multiplier);
   state.set('lastExportBleed', options.bleedMm);
-  setProgress(0, table.rows.length);
-  setStatus(`Rendering ${table.rows.length} cards…`);
+  setProgress(0, rows.length);
+  setStatus(`Rendering ${rows.length} cards…`);
 
   const started = performance.now();
   let done = 0;
 
   try {
     const result = await runBatch({
-      rows: table.rows,
-      mapping,
+      rows,
+      mapping: runMapping,
       options,
       shouldCancel: () => cancelRequested,
       onProgress: ({ status, name, error, overflow, soft }) => {
         if (status === 'done') {
           done += 1;
-          setProgress(done, table.rows.length);
+          setProgress(done, rows.length);
           if (overflow?.length) logLine(`! ${name} — text too long to fit: ${overflow.join(', ')}`, 'warn');
           if (soft?.length) logLine(`! ${name} — will print soft: ${soft.join(', ')}`, 'warn');
           if (!overflow?.length && !soft?.length) logLine(`✓ ${name}`);
         } else if (status === 'failed') {
           done += 1;
-          setProgress(done, table.rows.length);
+          setProgress(done, rows.length);
           logLine(`✕ ${name} — ${error}`, 'err');
         }
       },
@@ -631,7 +657,7 @@ async function start(options) {
         (cancelRequested ? ' · cancelled' : ''),
       result.failed.length || result.overflow.length || result.soft.length ? 'warn' : ''
     );
-    toast(`Batch complete: ${result.rendered.length} of ${table.rows.length} cards from ${sourceName}.`,
+    toast(`Batch complete: ${result.rendered.length} of ${rows.length} cards from ${runSource}.`,
       result.failed.length || result.overflow.length || result.soft.length ? 'warn' : 'ok', 5000);
   } catch (err) {
     setStatus(`Batch failed: ${err.message}`, 'warn');

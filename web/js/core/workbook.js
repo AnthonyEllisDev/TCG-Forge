@@ -17,6 +17,8 @@
 
 /** No part of a workbook may inflate past this; a real card sheet is far smaller. */
 export const MAX_PART_BYTES = 64 * 1024 * 1024;
+/** The last row a spreadsheet can hold; a place past it is a damaged file. */
+export const MAX_ROWS = 1048576;
 
 /** File names this module reads. */
 export const WORKBOOK_FILE = /\.xlsx$/i;
@@ -226,6 +228,9 @@ function sheetRecords(doc, shared) {
     // they follow on from the last.
     const number = Number(row.getAttribute('r'));
     const rowIndex = Number.isInteger(number) && number > 0 ? number - 1 : nextRow;
+    // Rows are kept by place, so a damaged place would have the reader build
+    // billions of empty rows before failing.
+    if (rowIndex >= MAX_ROWS) throw new Error(`the sheet is damaged: it has a row ${rowIndex + 1}, past the last row a spreadsheet can hold`);
     nextRow = rowIndex + 1;
     const values = [];
     let nextColumn = 0;

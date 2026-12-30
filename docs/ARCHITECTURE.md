@@ -96,6 +96,8 @@ web/
     │   ├── arc.js      arced text: the angle, its curve, and Fabric's text-on-path
     │   ├── textPlace.js words placed at the top, middle or bottom of their box
     │   ├── texture.js  a picture tiled through a layer's fill, drawn in place of it
+    │   ├── qr.js       QR codes worked out from text (byte mode, every version and level)
+    │   ├── qrLayer.js  a text layer drawn as a QR code of its words
     │   ├── markup.js   <b>/<i> tags in text: bold and italic words, drawn not stored
     │   ├── templates.js template load/save and the slot system
     │   ├── cards.js    multi-card projects: the card list and switching
@@ -280,6 +282,25 @@ by *Paste style* (the auto-fit box never is). Anything that keeps the words
 where they are while the room comes or goes moves the box by the change in
 `wordsDrop()` (how far the words' middle sits below the box's): arcing does,
 for the card's own copy and for the layout's place.
+
+QR codes (`tcgQr`, 0.48.0, `docs/TEMPLATES.md#qr-codes`) are a way of drawing
+a text layer, so the slot system carries them untouched: the words are the
+card value, and only the error correction level is layout. `core/qr.js` is a
+pure encoder with no imports (byte mode over UTF-8, versions 1–40, the
+standard's block tables, Reed–Solomon over GF(256), and the mask with the
+lowest penalty), checked in the suite against codes from an independent
+implementation. `core/qrLayer.js` wraps `Textbox.prototype.initDimensions()`
+after `textPlace.js` (it imports it first): a code keeps the width it was
+given — a link is one long word, which would widen a text box — and is as
+tall as it is wide. It wraps `_render()` to draw the modules (one path, so
+neighbouring modules leave no seams) inside a four-module margin, over the
+background Fabric already paints from `backgroundColor`. The code is kept on
+the layer (`_qrCode`, keyed by level and words) and never serialised.
+`autoFitText()` leaves a code alone, `textOverflows()` answers
+`qrTooLong()` for it, so overflow outlines, Card Fields and export reports
+need nothing new, and `applyNumbering()` keeps it uneditable on the canvas.
+`editor.setQrCode()` gives a code turned on a white background, black modules
+if its colour is light and at most 30 % of the card's shorter side.
 
 Texture fills (`tcgTexture`, 0.43.0, `docs/LAYOUT.md#texture-fills`) are drawn,
 not stored in the fill. `core/texture.js` wraps

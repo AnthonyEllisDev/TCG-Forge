@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.48.0 — QR codes
+
+- **A text layer can be drawn as a QR code of its words.** Choose a QR code
+  in *Properties → Typography → Draw the words as* and the layer becomes a
+  square code a phone can follow — to a rules video, a playtest form, a
+  card's own page. With a field slot each card carries its own link, typed
+  in Card Fields or the card table or filled from a spreadsheet column, and
+  every export, print sheet and tabletop sheet draws it. All four error
+  correction levels are offered; words too long for a code are outlined and
+  reported like text that does not fit. The code is worked out in the
+  browser, nothing is fetched. See
+  [`docs/TEMPLATES.md`](docs/TEMPLATES.md#qr-codes).
+
+### Fixed
+
+- **Changing a column's slot during a batch run changed the cards still to
+  come.** A set came out half mapped one way and half the other. A run now
+  keeps the mapping it started with.
+- **Another spreadsheet or sheet could be loaded while a batch run was
+  rendering.** The run went on drawing the first table, while its progress
+  and summary described the new one ("6 of 2 cards from other.csv"). Loading
+  is now refused until the run finishes or is cancelled.
+- **A workbook with a damaged row number froze the tab for half a minute**
+  before failing. It is now refused at once as a damaged sheet.
+
 ## 0.47.0 — Excel workbooks in the batch generator
 
 - **The batch generator reads `.xlsx` files.** A set kept in Excel, Google

@@ -65,6 +65,7 @@ export const CUSTOM_PROPS = [
   'tcgArtLook',
   'tcgFinish',
   'tcgNoPrint',
+  'tcgQr',
   'tcgChoices',
   'tcgBase',
   '_baseWidth',

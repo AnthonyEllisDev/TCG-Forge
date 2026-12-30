@@ -167,6 +167,9 @@ it.
 - **Excel workbooks** (0.47.0) — the batch generator reads `.xlsx` files
   directly, any sheet of them, with no CSV copy in between. See
   [`BATCH.md`](BATCH.md#excel-workbooks).
+- **QR codes** (0.48.0) — a text layer drawn as a QR code of its words, so
+  every card can carry its own link from a field or a spreadsheet column. See
+  [`TEMPLATES.md`](TEMPLATES.md#qr-codes).
 
 ## Next
 

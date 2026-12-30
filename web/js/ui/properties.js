@@ -13,6 +13,8 @@ import { assets } from '../core/assets.js';
 import { labelOf } from '../core/objects.js';
 import { cleanArc, textHeightOf } from '../core/arc.js';
 import { PLACES, cleanPlace } from '../core/textPlace.js';
+import { QR_LEVELS } from '../core/qr.js';
+import { QR_LIGHT, qrLevel } from '../core/qrLayer.js';
 import {
   MAX_TEXTURE_SCALE, MIN_TEXTURE_SCALE, canTexture, cleanTexture, loadTexture, textureShown,
 } from '../core/texture.js';
@@ -661,6 +663,21 @@ function bindText() {
   );
   bindInput('pVAlign', (n) => apply((o) => editor.setTextPlace(o, n.value)), 'change');
 
+  el('pQr')?.replaceChildren(
+    new Option('Words', ''),
+    ...QR_LEVELS.map((level) => new Option(QR_LABELS[level], level))
+  );
+  bindInput('pQr', (n) => {
+    apply((o) => editor.setQrCode(o, n.value));
+    syncQr(selection()[0]);
+  }, 'change');
+  bindInput('pQrLight', (n) =>
+    apply((o) => {
+      if (!qrLevel(o)) return;
+      o.set('backgroundColor', n.checked ? QR_LIGHT : '');
+      o.dirty = true;
+    }), 'change');
+
   bindInput('pSlot', (n) => {
     // Renaming one layer's slot carries every card's words to the new name
     // (several layers at once would each need their own; those are renamed
@@ -1157,6 +1174,7 @@ export function sync() {
       el('pFitMin').disabled = !obj.tcgAutoFit;
       syncArc(obj);
       syncPlace(obj);
+      syncQr(obj);
       setVal('pSlot', obj.tcgSlot || '');
       syncChoices(obj);
       setVal('pNumbering', obj.tcgNumbering || '');
@@ -1269,6 +1287,30 @@ function syncArc(obj) {
   if (document.activeElement !== el('pArc')) setVal('pArc', arc);
   setText('pArcVal', `${arc}°`);
   el('pArcFlat').disabled = !arc;
+}
+
+const QR_LABELS = {
+  L: 'QR code — low correction (7%)',
+  M: 'QR code — medium correction (15%)',
+  Q: 'QR code — high correction (25%)',
+  H: 'QR code — highest correction (30%)',
+};
+
+/**
+ * Words or a QR code. The background tick only means something for a code,
+ * and only one text box at a time can be judged by its picture.
+ */
+function syncQr(obj) {
+  const select = el('pQr');
+  if (!select) return;
+  const shown = obj?.type === 'textbox';
+  select.closest('label').hidden = !shown;
+  const level = shown ? qrLevel(obj) : undefined;
+  el('pQrLightRow').hidden = !level;
+  el('pQrHint').hidden = !level;
+  if (!shown) return;
+  setVal('pQr', level || '');
+  setChecked('pQrLight', !!obj.backgroundColor);
 }
 
 const PLACE_LABELS = { top: 'At the top', middle: 'In the middle', bottom: 'At the bottom' };
