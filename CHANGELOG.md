@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.49.0 — coloured pictures
+
+- **A picture can be given a colour.** *Properties → Image → Colour* dyes a
+  picture — white parts take the colour, black stays, the shading between is
+  kept — or paints the colour over its whole shape, by any amount. One grey
+  frame becomes a red, a blue and a green one; one black icon becomes a gold
+  one; grayscale then a dye makes a duotone. The colour is saved with the
+  project and with templates, carried by *Copy style*, worn by every card's
+  art in an art slot, and drawn in every export and sheet. See
+  [`docs/LAYOUT.md`](docs/LAYOUT.md#colouring-a-picture).
+
+### Fixed
+
+- **Turning on a QR code for a layer changed *Only on this card* fixed that
+  card alone.** Every other card drew the code at the layer's full width,
+  off the edge of the card, and in its pale colour on the new white. The
+  narrower box and the dark colour now apply to every card.
+- **The arc slider moved a QR code without bending it.** A code is always
+  square, so the bend only shifted the box up or down by up to a quarter of its
+  height. The arc is hidden for a code now.
+- **A QR code on a layer set to UPPERCASE held its link in capitals.** The
+  card showed the link as typed while the code sent a phone to a different
+  address. A code now holds its words exactly as typed, and the UPPERCASE
+  button is off while a layer is a code.
+- **A workbook whose part names differ in case from its own index read as
+  empty rows.** Some writers store `xl/SharedStrings.xml` where the workbook
+  names `sharedStrings.xml`; Excel opens such files, and now the batch
+  generator reads them too.
+
 ## 0.48.0 — QR codes
 
 - **A text layer can be drawn as a QR code of its words.** Choose a QR code

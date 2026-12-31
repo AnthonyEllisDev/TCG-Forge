@@ -40,6 +40,7 @@ import {
   alphaOf,
   applyCrop,
   applyFilters,
+  cleanTint,
   cropValues,
   editGradient,
   editShadow,
@@ -566,7 +567,7 @@ function bindText() {
     expandTyped(n, e);
     apply((o) => {
       if (!isText(o)) return;
-      o.set('text', o.tcgUppercase ? n.value.toUpperCase() : n.value);
+      o.set('text', o.tcgUppercase && !qrLevel(o) ? n.value.toUpperCase() : n.value);
       if (o.tcgAutoFit) editor.autoFitText(o);
     });
   });
@@ -598,7 +599,8 @@ function bindText() {
     const next = !first?.tcgUppercase;
     toggleBtn('tCaps', next);
     apply((o) => {
-      if (!isText(o)) return;
+      // A code holds its words exactly (a link's path is case-sensitive).
+      if (!isText(o) || qrLevel(o)) return;
       o.set('tcgUppercase', next);
       o.set('text', next ? String(o.text).toUpperCase() : String(o.text));
       refit(o);
@@ -669,7 +671,11 @@ function bindText() {
   );
   bindInput('pQr', (n) => {
     apply((o) => editor.setQrCode(o, n.value));
-    syncQr(selection()[0]);
+    // A code has no capitals and no bend; the words get both back.
+    const obj = selection()[0];
+    syncQr(obj);
+    syncArc(obj);
+    syncCaps(obj);
   }, 'change');
   bindInput('pQrLight', (n) =>
     apply((o) => {
@@ -809,6 +815,8 @@ function bindImage() {
     setText('fxContrastVal', el('fxContrast').value);
     setText('fxSatVal', el('fxSat').value);
     setText('fxBlurVal', el('fxBlur').value);
+    const tint = readTint();
+    syncTintRow(tint);
     apply((o) => {
       if (o.type !== 'image') return;
       applyFilters(o, {
@@ -819,11 +827,13 @@ function bindImage() {
         grayscale: el('fxGray').checked,
         sepia: el('fxSepia').checked,
         invert: el('fxInvert').checked,
+        tint,
       });
     });
   };
   ['fxBright', 'fxContrast', 'fxSat', 'fxBlur'].forEach((id) => bindInput(id, fxUpdate, 'change'));
-  ['fxGray', 'fxSepia', 'fxInvert'].forEach((id) => bindInput(id, fxUpdate, 'change'));
+  ['fxGray', 'fxSepia', 'fxInvert', 'fxTint', 'fxTintColour', 'fxTintAmount'].forEach((id) =>
+    bindInput(id, fxUpdate, 'change'));
 
   on(document, 'click', (e) => {
     const action = e.target.closest('[data-action]')?.dataset.action;
@@ -1165,7 +1175,7 @@ export function sync() {
       toggleBtn('tItalic', obj.fontStyle === 'italic');
       toggleBtn('tUnderline', !!obj.underline);
       toggleBtn('tStrike', !!obj.linethrough);
-      toggleBtn('tCaps', !!obj.tcgUppercase);
+      syncCaps(obj);
       $$('[data-textalign]').forEach((b) =>
         b.classList.toggle('on', b.dataset.textalign === (obj.textAlign || 'left'))
       );
@@ -1209,6 +1219,14 @@ export function sync() {
       setChecked('fxGray', fx.grayscale);
       setChecked('fxSepia', fx.sepia);
       setChecked('fxInvert', fx.invert);
+      // A picture with no colour keeps the box's last colour and amount, so
+      // turning colouring back on starts where it was left.
+      setVal('fxTint', fx.tint?.mode || '');
+      if (fx.tint) {
+        setVal('fxTintColour', fx.tint.color);
+        setVal('fxTintAmount', fx.tint.amount);
+      }
+      syncTintRow(fx.tint);
     }
 
     /* meta */
@@ -1276,10 +1294,33 @@ function syncResolution(obj) {
 }
 
 /** The arc row: only text boxes bend, so other text layers do not show it. */
+/** The tint the Colour boxes describe, or null for none. */
+function readTint() {
+  return cleanTint({
+    mode: el('fxTint').value,
+    color: el('fxTintColour').value,
+    amount: num(el('fxTintAmount').value),
+  });
+}
+
+/** Colour and amount mean nothing until a way of colouring is chosen. */
+function syncTintRow(tint) {
+  el('fxTintColour').disabled = !tint;
+  el('fxTintAmount').disabled = !tint;
+  setText('fxTintAmountVal', `${el('fxTintAmount').value}%`);
+}
+
+/** Capitals never reach a code: its words are encoded exactly as typed. */
+function syncCaps(obj) {
+  toggleBtn('tCaps', !!obj?.tcgUppercase && !qrLevel(obj));
+  el('tCaps').disabled = !!qrLevel(obj);
+}
+
 function syncArc(obj) {
   const row = el('pArcRow');
   if (!row) return;
-  const shown = obj?.type === 'textbox';
+  // A code is drawn square; it has no line to bend.
+  const shown = obj?.type === 'textbox' && !qrLevel(obj);
   row.hidden = !shown;
   el('pArcHint').hidden = !shown;
   if (!shown) return;

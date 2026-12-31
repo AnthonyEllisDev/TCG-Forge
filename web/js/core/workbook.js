@@ -34,6 +34,9 @@ const ZIP64_MARK = 0xffffffff;
  * The entries of a zip archive, by name: `{method, size, offset, length}`.
  * Read from the central directory at the end, which is the zip's own index —
  * a local header's sizes may be zero when the writer streamed the file.
+ * Names are kept in lower case: a workbook's part names are matched without
+ * case, and some writers store `xl/SharedStrings.xml` while the workbook's
+ * relationships name `sharedStrings.xml`.
  */
 function zipEntries(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -69,7 +72,7 @@ function zipEntries(bytes) {
     if (length === ZIP64_MARK || size === ZIP64_MARK || offset === ZIP64_MARK) {
       throw new Error('the workbook is too large to read here');
     }
-    entries.set(name, { method, size, offset, length });
+    entries.set(name.toLowerCase(), { method, size, offset, length });
     at += 46 + nameLength + extraLength + commentLength;
   }
   return entries;
@@ -103,7 +106,7 @@ async function inflate(data, limit) {
 
 /** One entry's bytes, or null when the archive has no such entry. */
 async function readEntry(bytes, entries, name) {
-  const entry = entries.get(name);
+  const entry = entries.get(name.toLowerCase());
   if (!entry) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (entry.offset + 30 > bytes.length || view.getUint32(entry.offset, true) !== LOCAL_SIGNATURE) {

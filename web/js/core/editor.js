@@ -1172,6 +1172,14 @@ class Editor {
       // A text box is as wide as its words, and a link is one long word.
       const side = Math.round(Math.min(state.card.width, state.card.height) * QR_SHARE);
       if (obj.width > side) obj.set('width', side);
+      // The code is the layout's, so on a layer this card changes for itself
+      // the layout's ink and width need the same care, or every other card
+      // draws the code at the old width, or pale on its new white.
+      const layout = obj.tcgBase;
+      if (layout) {
+        if (typeof layout.fill === 'string' && !isDarkInk(layout.fill)) layout.fill = '#000000';
+        if (Number.isFinite(layout.width) && layout.width > side) layout.width = side;
+      }
     }
     if (!value && obj.backgroundColor === QR_LIGHT) obj.set('backgroundColor', '');
     obj.editable = !value && !numberingOf(obj);
@@ -1306,7 +1314,9 @@ class Editor {
    * can be made from it. One undo step, as for any other property.
    */
   setTextArc(obj, degrees) {
-    if (obj?.type !== 'textbox') return false;
+    // A code is drawn square whatever the arc says, so a bend would only move
+    // the box by room it never takes.
+    if (obj?.type !== 'textbox' || qrLevel(obj)) return false;
     const arc = cleanArc(degrees);
     if (cleanArc(obj.tcgArc) === arc) return false;
     // The ends of the words stay where they were and the middle bends away
@@ -1461,7 +1471,7 @@ class Editor {
       obj.editable = !pattern && !qrLevel(obj);
       if (!pattern) continue;
       let text = formatNumbering(pattern, number);
-      if (obj.tcgUppercase) text = text.toUpperCase();
+      if (obj.tcgUppercase && !qrLevel(obj)) text = text.toUpperCase();
       if (obj.text === text) continue;
       obj.set('text', text);
       if (obj.tcgAutoFit) this.autoFitText(obj);

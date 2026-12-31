@@ -14179,7 +14179,7 @@ try {
   const XL_PKG = 'http://schemas.openxmlformats.org/package/2006/relationships';
   const xlSheet = (rows) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="${XL_MAIN}"><sheetData>${rows}</sheetData></worksheet>`;
-  const makeBook = (sheets, { declare } = {}) => zipParts([
+  const makeBook = (sheets, { declare, stringsPart = 'xl/sharedStrings.xml' } = {}) => zipParts([
     { name: '[Content_Types].xml', text: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>' },
     { name: '_rels/.rels', text: `<?xml version="1.0"?><Relationships xmlns="${XL_PKG}"><Relationship Id="rId1" Type="${XL_REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
     { name: 'xl/workbook.xml', text: `<?xml version="1.0"?><workbook xmlns="${XL_MAIN}" xmlns:r="${XL_REL}"><sheets>${
@@ -14188,7 +14188,7 @@ try {
       sheets.map((sheet, i) => `<Relationship Id="rId${i + 1}" Type="${XL_REL}/worksheet" Target="${
         sheet.rooted ? `/xl/worksheets/sheet${i + 1}.xml` : `worksheets/sheet${i + 1}.xml`}"/>`).join('')
     }<Relationship Id="rIdS" Type="${XL_REL}/sharedStrings" Target="sharedStrings.xml"/></Relationships>` },
-    { name: 'xl/sharedStrings.xml', text: `<?xml version="1.0"?><sst xmlns="${XL_MAIN}">`
+    { name: stringsPart, text: `<?xml version="1.0"?><sst xmlns="${XL_MAIN}">`
       + '<si><t>title</t></si><si><t>rules</t></si><si><t>cost</t></si>'
       + '<si><r><t xml:space="preserve">Ember </t></r><r><rPr><b/></rPr><t>Wyrm</t></r><rPh sb="0" eb="1"><t>えむ</t></rPh></si>'
       + '<si><t>Breathes_x000D_\nfire.</t></si><si><t>Éowyn</t></si></sst>' },
@@ -14670,6 +14670,245 @@ try {
   check('a workbook row past the last a spreadsheet can hold is refused at once',
     /damaged.*row 4294967295/.test(hugeRead.error) && hugeRead.ms < 3000, JSON.stringify(hugeRead));
   await pagesFresh();
+
+  /* ---- 0.49.0: colouring a picture; QR codes on own layers, arcs, capitals ---- */
+  // A layer this card changes for itself turned into a code: the code is the
+  // layout's, so every card draws it at the narrowed width and in dark ink.
+  await tableSetup();
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    const o = editor.insert('text');
+    o.set({ text: 'placeholder words that are long enough to widen the box', left: 60, top: 760,
+      width: 520, fill: '#f5f0e0', tcgSlot: 'link', tcgName: 'Own link' });
+    editor.select([o]);
+    editor.touch();
+  });
+  await page.waitForTimeout(200);
+  await page.click('#pCardOnly', { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(150);
+  await page.selectOption('#pQr', 'M');
+  await page.waitForTimeout(200);
+  const qrOwn = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const read = () => {
+      const o = editor.findBySlot('link')[0];
+      return { qr: o.tcgQr, width: Math.round(o.width), fill: o.fill, own: !!o.tcgBase };
+    };
+    const here = read();
+    const { project } = window.TCGForge.state;
+    await c.switchCard((project.activeCard + 1) % c.cardList().length);
+    while (!c.isSettled()) await c.settled();
+    return { here, there: read() };
+  });
+  check('a code turned on for a layer this card changes is narrow and dark on every card',
+    qrOwn.here.own && qrOwn.here.width === 225 && qrOwn.here.fill === '#000000'
+      && qrOwn.there.qr === 'M' && !qrOwn.there.own && qrOwn.there.width === 225 && qrOwn.there.fill === '#000000',
+    JSON.stringify(qrOwn));
+
+  // A code has no line to bend: the arc row goes, and a bend set from script
+  // neither sticks nor moves the box.
+  const qrArc = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const o = editor.findBySlot('link')[0];
+    editor.select([o]);
+    await new Promise((r) => setTimeout(r, 150));
+    const top = Math.round(o.top);
+    const changed = editor.setTextArc(o, 180);
+    return { changed, arc: o.tcgArc ?? 0, moved: Math.round(o.top) - top,
+      rowHidden: document.getElementById('pArcRow').hidden };
+  });
+  check('a QR code cannot be arced, and trying does not move it',
+    qrArc.changed === false && qrArc.arc === 0 && qrArc.moved === 0 && qrArc.rowHidden,
+    JSON.stringify(qrArc));
+
+  // Capitals never reach a code: a link's path is case-sensitive.
+  const qrCaps = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = await import('/js/core/cards.js');
+    const { qrText } = await import('/js/core/qrLayer.js');
+    const o = editor.findBySlot('link')[0];
+    o.set('tcgUppercase', true);
+    editor.select([o]);
+    await new Promise((r) => setTimeout(r, 150));
+    const caps = document.getElementById('tCaps');
+    const ids = c.cardList().map((card) => card.id);
+    await c.editCards(ids.map((id, i) => ({ id, values: { link: `tcgforge.example/c/EmberWyrm?id=aB${i}x` } })));
+    const words = [];
+    for (let i = 0; i < ids.length; i += 1) {
+      await c.switchCard(i);
+      while (!c.isSettled()) await c.settled();
+      words.push(qrText(editor.findBySlot('link')[0]));
+    }
+    return { words, capsOff: caps.disabled && !caps.classList.contains('on') };
+  });
+  check('a code holds its words as typed, even on a layer set to capitals',
+    qrCaps.capsOff && qrCaps.words.length > 1
+      && qrCaps.words.every((w, i) => w === `tcgforge.example/c/EmberWyrm?id=aB${i}x`),
+    JSON.stringify(qrCaps));
+  await page.evaluate(() => {
+    const { editor } = window.TCGForge;
+    editor.remove(editor.findBySlot('link'));
+    window.TCGForge.state.setDirty(false);
+  });
+
+  // A workbook whose strings part is named in another case still reads: part
+  // names are matched without case, as Excel does.
+  const caseBook = makeBook([{ name: 'Cards', rows: '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>'
+    + '<row r="2"><c r="A2" t="s"><v>5</v></c><c r="B2" t="inlineStr"><is><t>Brave.</t></is></c></row>' }],
+  { stringsPart: 'xl/SharedStrings.xml' });
+  const xlsxCase = await page.evaluate(async (book) => {
+    const { readWorkbook } = await import('/js/core/workbook.js');
+    const { sheets } = await readWorkbook(Uint8Array.from(atob(book), (c) => c.charCodeAt(0)));
+    return sheets[0].records;
+  }, caseBook.toString('base64'));
+  check('a workbook\u2019s parts are found whatever the case of their names',
+    JSON.stringify(xlsxCase) === JSON.stringify([['title', 'rules'], ['Éowyn', 'Brave.']]),
+    JSON.stringify(xlsxCase));
+
+  // Colouring a picture from Properties: a dye keeps shading (white takes the
+  // colour, black stays), its amount fades towards the picture, paint fills the
+  // shape. Sampled from an export, through WebGL and through 2D alike.
+  await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const c = document.createElement('canvas');
+    c.width = 90; c.height = 30;
+    const x = c.getContext('2d');
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, 30, 30);
+    x.fillStyle = '#808080'; x.fillRect(30, 0, 30, 30);
+    x.fillStyle = '#000000'; x.fillRect(60, 0, 30, 30);
+    const img = await editor.addImage(c.toDataURL('image/png'), { tcgName: 'Smoke tint' });
+    img.set({ left: 100, top: 100, scaleX: 3, scaleY: 3, originX: 'left', originY: 'top', angle: 0 });
+    img.setCoords();
+    editor.select([img]);
+  });
+  await page.waitForTimeout(250);
+  const tintSample = () => page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const img = editor.canvas.getObjects().find((o) => o.tcgName === 'Smoke tint');
+    const im = new Image();
+    im.src = await editor.toDataURL({ multiplier: 1 });
+    await im.decode();
+    const c = document.createElement('canvas');
+    c.width = im.width; c.height = im.height;
+    const x = c.getContext('2d');
+    x.drawImage(im, 0, 0);
+    const at = (px, py) => Array.from(x.getImageData(px, py, 1, 1).data.slice(0, 3)).join(',');
+    editor.select([img]);
+    return `${at(145, 145)}|${at(235, 145)}|${at(325, 145)}`;
+  });
+  const tintSet = (id, value) => page.evaluate(([id, value]) => {
+    const n = document.getElementById(id);
+    n.value = value;
+    n.dispatchEvent(new Event('change', { bubbles: true }));
+  }, [id, value]);
+  const tintBefore = await page.evaluate(() => ({
+    colourOff: document.getElementById('fxTintColour').disabled,
+    amountOff: document.getElementById('fxTintAmount').disabled,
+  }));
+  const tint = { plain: await tintSample() };
+  await page.selectOption('#fxTint', 'dye');
+  await tintSet('fxTintColour', '#ff0000');
+  await page.waitForTimeout(150);
+  tint.dye = await tintSample();
+  await tintSet('fxTintAmount', '50');
+  await page.waitForTimeout(150);
+  tint.half = await tintSample();
+  tint.label = await page.textContent('#fxTintAmountVal');
+  await page.selectOption('#fxTint', 'paint');
+  await tintSet('fxTintColour', '#2040ff');
+  await tintSet('fxTintAmount', '100');
+  await page.waitForTimeout(150);
+  tint.paint = await tintSample();
+  await page.selectOption('#fxTint', 'dye');
+  await tintSet('fxTintAmount', '50');
+  await page.waitForTimeout(150);
+  tint.halfBlue = await tintSample();
+  // The same picture through Fabric's 2D filter path, which runs where WebGL
+  // is missing or a picture is larger than its textures.
+  const tintBackend = (flat) => page.evaluate((flat) => {
+    const { editor } = window.TCGForge;
+    fabric.setFilterBackend(flat ? new fabric.Canvas2dFilterBackend() : fabric.initFilterBackend());
+    editor.canvas.getObjects().find((o) => o.tcgName === 'Smoke tint').applyFilters();
+    editor.canvas.requestRenderAll();
+  }, flat);
+  await tintBackend(true);
+  tint.half2d = await tintSample();
+  await page.selectOption('#fxTint', 'paint');
+  await page.waitForTimeout(150);
+  tint.paint2d = await tintSample(); // half an amount, half the way to the colour
+  await page.selectOption('#fxTint', 'dye');
+  await page.waitForTimeout(150);
+  await tintBackend(false);
+  const tintNear = (a, b) => a.split(/[|,]/).every((v, i) => Math.abs(Number(v) - Number(b.split(/[|,]/)[i])) <= 1);
+  check('a picture is dyed or painted a colour, by an amount, in every render',
+    tintBefore.colourOff && tintBefore.amountOff && tint.plain === '255,255,255|128,128,128|0,0,0'
+      && tint.dye === '255,0,0|128,0,0|0,0,0' && tint.half === '255,128,128|128,64,64|0,0,0' && tint.label === '50%'
+      && tint.paint === '32,64,255|32,64,255|32,64,255' && tintNear(tint.halfBlue, '144,160,255|72,80,128|0,0,0')
+      && tintNear(tint.half2d, tint.halfBlue) && tintNear(tint.paint2d, '144,160,255|80,96,192|16,32,128'),
+    JSON.stringify({ ...tintBefore, ...tint }));
+
+  // The colour is the picture's own: kept by a save, shown again in the panel,
+  // and carried by Copy style to another picture.
+  const tintKept = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const p = await import('/js/core/project.js');
+    const { filterValues } = await import('/js/core/effects.js');
+    const { copyStyle, pasteStyle } = await import('/js/core/layerStyle.js');
+    const find = () => editor.canvas.getObjects().find((o) => o.tcgName === 'Smoke tint');
+    const data = await p.serializeProject();
+    const saved = data.canvas.objects.find((o) => o.tcgName === 'Smoke tint')?.filters;
+    await p.openProjectData(JSON.parse(JSON.stringify(data)));
+    const img = find();
+    editor.select([img]);
+    await new Promise((r) => setTimeout(r, 200));
+    const panel = [document.getElementById('fxTint').value, document.getElementById('fxTintColour').value,
+      document.getElementById('fxTintAmount').value].join('|');
+    const reopened = filterValues(img).tint;
+    copyStyle();
+    const other = await editor.addImage('/files/assets/icons/star.svg', { assetPath: 'assets/icons/star.svg', tcgName: 'Smoke tint 2' });
+    editor.select([other]);
+    pasteStyle();
+    const pasted = filterValues(other).tint;
+    editor.remove([img, other]);
+    window.TCGForge.state.setDirty(false);
+    return { saved, reopened, panel, pasted };
+  });
+  check('a picture\u2019s colour is saved, shown again and copied with its style',
+    JSON.stringify(tintKept.saved) === '[{"type":"Tint","mode":"dye","color":"#2040ff","alpha":0.5}]'
+      && JSON.stringify(tintKept.reopened) === '{"mode":"dye","color":"#2040ff","amount":50}'
+      && tintKept.panel === 'dye|#2040ff|50' && JSON.stringify(tintKept.pasted) === JSON.stringify(tintKept.reopened),
+    JSON.stringify(tintKept));
+
+  // Slot art: the colour is the slot's look, so a card switch's new picture
+  // and every other card's picture wear it too.
+  await tableSetup();
+  const tintArt = await page.evaluate(async () => {
+    const { editor } = window.TCGForge;
+    const t = await import('/js/core/templates.js');
+    const c = await import('/js/core/cards.js');
+    const { applyFilters, filterValues } = await import('/js/core/effects.js');
+    const art = '/files/assets/backgrounds/ember.svg';
+    const settle = async () => { while (!c.isSettled()) await c.settled(); };
+    const active = window.TCGForge.state.project.activeCard;
+    const other = (active + 1) % c.cardList().length;
+    await t.setFieldImage('art', art, { assetPath: 'assets/backgrounds/ember.svg' });
+    const placed = editor.findBySlot('art').find((o) => o.type === 'image');
+    applyFilters(placed, { tint: { mode: 'dye', color: '#00ff00', amount: 100 } });
+    editor.touch();
+    await c.switchCard(other);
+    await settle();
+    await t.setFieldImage('art', art, { assetPath: 'assets/backgrounds/ember.svg' });
+    const there = filterValues(editor.findBySlot('art').find((o) => o.type === 'image')).tint;
+    await c.switchCard(active);
+    await settle();
+    const back = filterValues(editor.findBySlot('art').find((o) => o.type === 'image')).tint;
+    window.TCGForge.state.setDirty(false);
+    return { there, back };
+  });
+  check('slot art keeps its colour on every card',
+    tintArt.there?.color === '#00ff00' && tintArt.back?.color === '#00ff00' && tintArt.there?.mode === 'dye',
+    JSON.stringify(tintArt));
 
   /* ---- graceful degradation ------------------------------------------- */
   const offlinePage = await browser.newPage();

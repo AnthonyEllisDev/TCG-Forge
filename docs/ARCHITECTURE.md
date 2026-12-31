@@ -283,6 +283,18 @@ where they are while the room comes or goes moves the box by the change in
 `wordsDrop()` (how far the words' middle sits below the box's): arcing does,
 for the card's own copy and for the layout's place.
 
+A picture's colour (0.49.0, `docs/LAYOUT.md#colouring-a-picture`) is an image
+filter like brightness, so it needs no property of its own: `core/effects.js`
+defines a `Tint` filter (`mode` `dye` or `paint`, `color`, `alpha` = the
+amount) on Fabric's `BaseFilter`, with a WebGL shader and a 2D path that give
+the same pixels, and registers it in `fabric.classRegistry` so a saved
+project's `{"type": "Tint", …}` comes back as one. Fabric's own `BlendColor`
+was not enough: its multiply darkens by the amount instead of fading towards
+the picture. `filterValues()` reads it as `tint: {mode, color, amount}` and
+`applyFilters()` adds it after the colour adjustments and before blur, so
+everything that already carries a picture's adjustments — slot art
+(`pictureLook`), *Copy style*, saves and templates — carries the colour too.
+
 QR codes (`tcgQr`, 0.48.0, `docs/TEMPLATES.md#qr-codes`) are a way of drawing
 a text layer, so the slot system carries them untouched: the words are the
 card value, and only the error correction level is layout. `core/qr.js` is a

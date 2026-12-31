@@ -289,8 +289,16 @@ and tabletop sheet draws each card's own code.
   outlined on the card and are named with *Text that does not fit* in Card
   Fields and when the cards are exported.
 - Bold and italic tags are left out of the code; a code's words are typed in
-  Card Fields or Properties, not on the canvas. Auto-fit, the arc and *Words
-  in the box* do not apply to a code. Words are encoded as UTF-8, which every
+  Card Fields or Properties, not on the canvas. Auto-fit and *Words in the
+  box* do not apply to a code; the arc is hidden for it. *UPPERCASE* never
+  reaches a code — the part of a link after the site name is case-sensitive,
+  so the code holds the words exactly as typed, and the button is off while
+  the layer is a code. Words already capitalised on the card on screen when
+  the code is turned on stay as they are; type them again if they were a
+  link.
+- On a layer the card on screen changes for itself (*Only on this card*),
+  turning the code on narrows the box and darkens a light colour for every
+  card, as it does on any other layer. Words are encoded as UTF-8, which every
   phone reader takes; there is no special Wi-Fi or contact format — type the
   text such a code holds (`WIFI:S:…;T:WPA;P:…;;`) and it is encoded as it is.
 - Print at 300 dpi or more and keep each module at least about 0.4 mm

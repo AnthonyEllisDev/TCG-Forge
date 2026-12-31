@@ -29,6 +29,7 @@ import { cardForFile, cleanGuides } from './guides.js';
 import { isSettled, resetCards, settled } from './cards.js';
 import { slugify } from '../util/dom.js';
 import { dropTextureCopies, texturesReady } from './texture.js';
+import { qrLevel } from './qrLayer.js';
 
 export const TEMPLATE_FORMAT = 'tcgforge.template';
 
@@ -157,7 +158,8 @@ export function setFieldText(slot, value, { shown = false } = {}) {
     // `{gem}` in a spreadsheet cell or a field is the icon, wherever the
     // words came from.
     const text = expandIcons(value);
-    obj.set('text', obj.tcgUppercase ? text.toUpperCase() : text);
+    // A code holds the words exactly: a link's path is case-sensitive.
+    obj.set('text', obj.tcgUppercase && !qrLevel(obj) ? text.toUpperCase() : text);
     if (obj.tcgAutoFit) editor.autoFitText(obj);
   }
   editor.canvas.requestRenderAll();
@@ -391,7 +393,7 @@ export function choicesOf(slot) {
 export function matchChoice(slot, value) {
   const choices = choicesOf(slot);
   if (!choices.length) return null;
-  const upper = editor.findBySlot(slot).some((obj) => isTextLayer(obj) && obj.tcgUppercase);
+  const upper = editor.findBySlot(slot).some((obj) => isTextLayer(obj) && obj.tcgUppercase && !qrLevel(obj));
   const drawn = (words) => {
     const text = expandIcons(String(words ?? ''));
     return upper ? text.toUpperCase() : text;

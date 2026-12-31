@@ -170,6 +170,9 @@ it.
 - **QR codes** (0.48.0) — a text layer drawn as a QR code of its words, so
   every card can carry its own link from a field or a spreadsheet column. See
   [`TEMPLATES.md`](TEMPLATES.md#qr-codes).
+- **Colouring a picture** (0.49.0) — a picture dyed a colour with its shading
+  kept, or painted over its shape, so one grey frame or icon serves every
+  faction. See [`LAYOUT.md`](LAYOUT.md#colouring-a-picture).
 
 ## Next
 

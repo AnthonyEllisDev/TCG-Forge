@@ -542,6 +542,18 @@
                 <label class="check"><input type="checkbox" id="fxSepia"> Sepia</label>
                 <label class="check"><input type="checkbox" id="fxInvert"> Invert</label>
               </div>
+              <h3 class="sub">Colour</h3>
+              <div class="field-row">
+                <label class="field"><span>Colouring</span><select id="fxTint">
+                  <option value="">Not coloured</option>
+                  <option value="dye">Dye — shading kept</option>
+                  <option value="paint">Paint — shape kept</option>
+                </select></label>
+                <input type="color" id="fxTintColour" value="#c0392b" aria-label="Colour for the picture">
+              </div>
+              <label class="field slider" id="fxTintAmountRow"><span>Amount <b id="fxTintAmountVal">100%</b></span>
+                <input type="range" id="fxTintAmount" min="1" max="100" step="1" value="100"></label>
+              <p class="hint" id="fxTintHint">Dye turns white parts the colour and keeps black and the shades between — one grey frame becomes a red, a blue and a green one. Paint fills the picture's shape with the colour, for an icon or a silhouette.</p>
             </div>
 
             <!-- layer meta -->

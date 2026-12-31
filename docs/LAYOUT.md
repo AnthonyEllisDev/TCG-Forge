@@ -2,7 +2,7 @@
 
 Everything on a card is a layer. This page covers lining layers up with each
 other and with the card, making several layers the same size, filling them
-with colour and texture, and the rulers and guides that keep a layout's lines
+with colour and texture, colouring pictures, and the rulers and guides that keep a layout's lines
 in place.
 
 ## Align
@@ -136,6 +136,32 @@ behind the layer through it, as a see-through fill would. A finish mask is cut
 from the card as it is drawn, so on a foil layer only the solid parts of its
 texture are foiled.
 
+## Colouring a picture
+
+*Properties → Image → Colour* gives a picture a colour of its own, so one
+frame, gem or icon serves every faction:
+
+- **Dye — shading kept** multiplies the picture by the colour. White parts
+  take the colour, black stays black, and every shade between keeps its
+  depth: a grey frame dyed red is a red frame with all its bevels. Pictures
+  that already have colour mix with it (gold dyed blue comes out green), so
+  tick *Grayscale* first for a clean result — grayscale then a dye is a
+  duotone.
+- **Paint — shape kept** puts the colour over every pixel the picture has.
+  Only its outline and see-through parts are left: a black icon becomes a
+  white one, a picture becomes a silhouette.
+- **Amount** fades either back towards the picture as it was: a dye at 30 %
+  is a tint, paint at 50 % a wash.
+
+The colour is the picture's, like brightness or blur: saved with the project
+and with a template, undone like any other change, carried by *Copy style* to
+another picture, and drawn in every export, print sheet and tabletop sheet.
+On a picture in an art slot it is the slot's, so every card's art wears it.
+For a frame in a different colour on each card, add the frame once per
+colour and show each one by a field's value (*Properties → Layer → Show this
+layer*, see [`TEMPLATES.md`](TEMPLATES.md)). Text and shapes are coloured by
+their fill instead.
+
 ## Copy style, paste style
 
 Select one layer and press *Properties → Layer → Copy style* (**Ctrl/⌘ + Alt +
@@ -148,7 +174,7 @@ V**). Each layer takes as much of the style as it has room for:
 | Outline (colour, width, dashes) | yes | yes | yes | — |
 | Fill, plain or gradient, and its texture | yes | yes | — | — |
 | Typeface, weight, italic, underline, alignment, line height, spacing, icon colours | yes | — | — | — |
-| Adjustments (brightness, contrast…) | — | — | from a picture | — |
+| Adjustments (brightness, contrast…) and colour | — | — | from a picture | — |
 
 What makes a layer *that* layer never travels: where it sits, its size and
 turn, its words, its slot, condition, numbering, print finish, *Not printed*

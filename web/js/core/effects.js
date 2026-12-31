@@ -4,7 +4,7 @@
  * survive save/load without any extra bookkeeping.
  */
 
-import { toHex } from '../util/dom.js';
+import { isHex, toHex } from '../util/dom.js';
 
 /* ------------------------------------------------------- transparency ---- */
 
@@ -249,6 +249,90 @@ const FILTER_TYPES = {
   invert: 'Invert',
 };
 
+/* ------------------------------------------------- colouring a picture ---- */
+
+/**
+ * How a picture is coloured. *Dye* multiplies, so white takes the colour,
+ * black stays black and every shade between keeps its depth — a grey frame
+ * becomes a red one. *Paint* puts the colour over every pixel the picture
+ * has, keeping only its shape and see-through parts — an icon in one colour.
+ * The amount fades either back towards the picture as it was.
+ */
+export const TINT_MODES = ['dye', 'paint'];
+export const DEFAULT_TINT = '#c0392b';
+
+/** A tint as `{mode, color, amount}`, or null when it would change nothing. */
+export function cleanTint(value) {
+  if (!value || !TINT_MODES.includes(value.mode)) return null;
+  const color = isHex(value.color) ? toHex(value.color) : DEFAULT_TINT;
+  const amount = Math.round(Math.min(100, Math.max(0, Number(value.amount ?? 100))));
+  return amount ? { mode: value.mode, color, amount } : null;
+}
+
+const TINT_SHADER = {
+  dye: 'gl_FragColor.rgb *= mix(vec3(1.0), uColor.rgb, uColor.a);',
+  paint: 'gl_FragColor.rgb = mix(color.rgb, uColor.rgb, uColor.a);',
+};
+
+/*
+ * Fabric's own BlendColor cannot do this: its multiply darkens by the amount
+ * rather than fading towards the picture, so a half-strength dye would turn a
+ * white frame grey. One filter with both paths (WebGL and 2D) that read the
+ * same is registered by name, so a saved project brings it back.
+ */
+class Tint extends fabric.filters.BaseFilter {
+  static type = 'Tint';
+  static defaults = { mode: 'dye', color: DEFAULT_TINT, alpha: 1 };
+  static uniformLocations = ['uColor'];
+
+  getCacheKey() {
+    return `${this.type}_${this.mode}`;
+  }
+
+  getFragmentSource() {
+    return `
+      precision highp float;
+      uniform sampler2D uTexture;
+      uniform vec4 uColor;
+      varying vec2 vTexCoord;
+      void main() {
+        vec4 color = texture2D(uTexture, vTexCoord);
+        gl_FragColor = color;
+        if (color.a > 0.0) {
+          ${TINT_SHADER[this.mode] || TINT_SHADER.dye}
+        }
+      }`;
+  }
+
+  applyTo2d({ imageData: { data } }) {
+    const [r, g, b] = new fabric.Color(this.color).getSource();
+    const k = this.alpha;
+    const paint = this.mode === 'paint';
+    for (let i = 0; i < data.length; i += 4) {
+      if (!data[i + 3]) continue;
+      if (paint) {
+        data[i] += (r - data[i]) * k;
+        data[i + 1] += (g - data[i + 1]) * k;
+        data[i + 2] += (b - data[i + 2]) * k;
+      } else {
+        data[i] *= 1 + (r / 255 - 1) * k;
+        data[i + 1] *= 1 + (g / 255 - 1) * k;
+        data[i + 2] *= 1 + (b / 255 - 1) * k;
+      }
+    }
+  }
+
+  sendUniformData(gl, uniforms) {
+    const [r, g, b] = new fabric.Color(this.color).getSource();
+    gl.uniform4fv(uniforms.uColor, [r / 255, g / 255, b / 255, this.alpha]);
+  }
+
+  isNeutralState() {
+    return !this.alpha;
+  }
+}
+fabric.classRegistry.setClass(Tint);
+
 export function filterValues(img) {
   const out = {
     brightness: 0,
@@ -258,6 +342,7 @@ export function filterValues(img) {
     grayscale: false,
     sepia: false,
     invert: false,
+    tint: null,
   };
   for (const f of img?.filters || []) {
     const type = (f.type || '').toLowerCase();
@@ -268,6 +353,7 @@ export function filterValues(img) {
     else if (type === 'grayscale') out.grayscale = true;
     else if (type === 'sepia') out.sepia = true;
     else if (type === 'invert') out.invert = true;
+    else if (type === 'tint') out.tint = cleanTint({ mode: f.mode, color: f.color, amount: (f.alpha ?? 1) * 100 });
   }
   return out;
 }
@@ -283,6 +369,9 @@ export function applyFilters(img, values) {
   if (values.grayscale) list.push(new F[FILTER_TYPES.grayscale]());
   if (values.sepia && F.Sepia) list.push(new F.Sepia());
   if (values.invert) list.push(new F[FILTER_TYPES.invert]());
+  // After the colour adjustments, so Grayscale then a dye is a duotone.
+  const tint = cleanTint(values.tint);
+  if (tint) list.push(new Tint({ mode: tint.mode, color: tint.color, alpha: tint.amount / 100 }));
   if (values.blur) list.push(new F[FILTER_TYPES.blur]({ blur: values.blur / 100 }));
 
   img.filters = list;

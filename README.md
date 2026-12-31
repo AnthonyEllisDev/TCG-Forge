@@ -88,7 +88,10 @@ strokes with dashed and dotted styles and stroke-behind-fill for crisp text;
 drop shadows and coloured glows; see-through colours for any of them; all
 sixteen canvas blend modes; opacity;
 clipping to the card; corner radii; image crop and pan; brightness, contrast,
-saturation, blur, grayscale, sepia and invert adjustments.
+saturation, blur, grayscale, sepia and invert adjustments; and a colour for
+any picture — dyed with its shading kept or painted over its shape — so one
+grey frame or one icon serves every faction (see
+[`docs/LAYOUT.md`](docs/LAYOUT.md#colouring-a-picture)).
 
 **Typography that behaves.** Any `.ttf`/`.otf`/`.woff` in `assets/fonts` is
 registered automatically and appears in the font list. Line height, letter
@@ -266,7 +269,7 @@ template…**. Your slots become that template's form fields.
 | --- | --- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the app is put together, module by module |
 | [`docs/TEMPLATES.md`](docs/TEMPLATES.md) | Template and project file format, slot system, QR codes |
-| [`docs/LAYOUT.md`](docs/LAYOUT.md) | Aligning, matching sizes and distributing layers; texture fills; rulers and guides; layers that are not printed |
+| [`docs/LAYOUT.md`](docs/LAYOUT.md) | Aligning, matching sizes and distributing layers; texture fills; colouring a picture; rulers and guides; layers that are not printed |
 | [`docs/CARDS.md`](docs/CARDS.md) | Multi-card projects: one layout, a list of cards |
 | [`docs/BATCH.md`](docs/BATCH.md) | Generating a whole set from a spreadsheet |
 | [`docs/PRINT.md`](docs/PRINT.md) | Laying cards out on a printable page |
